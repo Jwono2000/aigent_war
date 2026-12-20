@@ -3,7 +3,7 @@ services:
     name: aigent-war
     runtime: node
     plan: free
-    buildCommand: npm install && npm --prefix client install && npm run build
+    buildCommand: npm install --include=dev && npm --prefix client install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
