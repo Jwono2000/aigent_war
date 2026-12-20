@@ -1,0 +1,14 @@
+{
+  "port": 3000,
+  "defaultActionCooldownSec": 10,
+  "chatCooldownSec": 2,
+  "afkTimeoutSec": 60,
+  "afkAutoActionIntervalSec": 15,
+  "intermissionDurationSec": 30,
+  "autoStartCountdownSec": 15,
+  "maxCoachWhispersPerMatch": 3,
+  "maxStrategyMemoLength": 800,
+  "maxChatLength": 240,
+  "bountyBase": 100,
+  "bountyIncrementPerWin": 50
+}

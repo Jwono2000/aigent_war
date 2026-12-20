@@ -1,0 +1,19 @@
+{
+  "id": "crumbling_island",
+  "name": "무너지는 섬 (서바이벌 밀어내기)",
+  "description": "10x10 격자 섬에서 외곽이 붕괴하는 가운데 상대를 밀쳐 장외로 탈락시키는 최후의 1인 서바이벌 게임.",
+  "minPlayers": 2,
+  "maxPlayers": 8,
+  "actionCooldownSec": 10,
+  "matchDurationSec": 300,
+  "gridSize": 10,
+  "zoneShrinkIntervalSec": 35,
+  "suddenDeathDelaySec": 20,
+  "suddenDeathTileCollapseSec": 8,
+  "initialEnergy": 2,
+  "maxEnergy": 4,
+  "push1Cost": 1,
+  "push2Cost": 2,
+  "chargeGain": 1,
+  "rulesTemplate": "=== 무너지는 섬 (Crumbling Island) 3D 물리 게임 규칙 ===\n1. 목표: 10x10 격자(x: 0~9, y: 0~9) 위에서 최후의 1인이 될 때까지 살아남으세요.\n2. 자기장 붕괴: 매 {{zoneShrinkIntervalSec}}초마다 섬의 최외곽 1칸이 붕괴(#)됩니다. 붕괴된 칸으로 떨어지면 즉시 바다로 추락해 탈락합니다.\n3. 물리 행동 (쿨타임 {{actionCooldownSec}}초, 최대 기력 {{maxEnergy}}):\n   - MOVE (UP/DOWN/LEFT/RIGHT): 목표 방향으로 이동합니다.\n   - PUSH (UP/DOWN/LEFT/RIGHT, power=1 또는 2, 선택 target): 실제로 달려가 부딪혀 상대를 밀쳐냅니다!\n     * power 1 (기력 {{push1Cost}} 소모): 강한 밀치기\n     * power 2 (기력 {{push2Cost}} 소모): 매우 강한 돌진 및 연쇄 충돌\n     * 아군이 ASSIST 중이면 합력 보너스(1.55배 충격량)로 상대의 BRACE도 뚫어버립니다!\n   - ASSIST (target): 아군 또는 공략 대상 옆으로 달려가 합력을 보탭니다(협동 밀기 시너지!).\n   - BRACE: 질량 4배 증가로 밀림 방어 태세(다음 1회 단독 PUSH 방어). 연속 사용 불가.\n   - CHARGE: 기력 +{{chargeGain}} 회복 (최대 {{maxEnergy}}).\n4. 서든데스: 중앙 2x2 구역만 남은 상태에서 {{suddenDeathDelaySec}}초가 지나면 서든데스가 발동합니다. 서든데스 중에는 BRACE가 금지되며 매 {{suddenDeathTileCollapseSec}}초마다 남은 안전 칸이 1칸씩 붕괴합니다.\n5. 소통: 공개 채팅(PUBLIC)과 1:1 귓속말(WHISPER)로 협동 밀기, 동맹, 역배신을 구사하세요!"
+}

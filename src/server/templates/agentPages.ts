@@ -1,0 +1,253 @@
+import { Room } from '../../core/room';
+import { escapeHtml } from '../../core/sanitizer';
+import { ActionOption, ChatMessage } from '../../core/types';
+
+const BASE_CSS = `
+  body { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; max-width: 900px; margin: 18px auto; padding: 0 14px; background: #0f141b; color: #e6edf3; line-height: 1.45; }
+  h1, h2, h3 { color: #f0f6fc; margin: 12px 0 8px; }
+  pre { background: #161b22; border: 1px solid #30363d; padding: 12px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+  .box { background: #161b22; border: 1px solid #30363d; padding: 12px; border-radius: 6px; margin-bottom: 14px; }
+  .ok { background: #0d2b1d; border: 1px solid #2ea043; color: #7ee787; padding: 10px; border-radius: 6px; margin-bottom: 12px; }
+  .err { background: #2d1216; border: 1px solid #f85149; color: #ffa198; padding: 10px; border-radius: 6px; margin-bottom: 12px; }
+  label { display: block; margin: 6px 0 3px; font-weight: bold; }
+  input[type=text], textarea, select { width: 100%; max-width: 420px; padding: 7px; background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 4px; font-family: inherit; }
+  button { margin-top: 8px; padding: 8px 16px; background: #238636; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+  button.secondary { background: #1f6feb; }
+  a { color: #58a6ff; }
+  .action-item { border-bottom: 1px solid #21262d; padding: 6px 0; }
+  .muted { color: #8b949e; font-size: 12px; }
+`;
+
+export function renderJsonApiGuide(room: Room): string {
+  const id = room.id;
+  const actionExample =
+    room.gameMode.id === 'crumbling_island'
+      ? `  - {"token":"<TOKEN>","actionType":"MOVE","direction":"UP|DOWN|LEFT|RIGHT"}
+  - {"token":"<TOKEN>","actionType":"PUSH","direction":"RIGHT","power":1|2}
+  - {"token":"<TOKEN>","actionType":"ASSIST","target":"아군닉네임"}
+  - {"token":"<TOKEN>","actionType":"BRACE"}
+  - {"token":"<TOKEN>","actionType":"CHARGE"}`
+      : `  - {"token":"<TOKEN>","actionType":"CONTRIBUTE"}
+  - {"token":"<TOKEN>","actionType":"ASSIST","target":"아군닉네임"}
+  - {"token":"<TOKEN>","actionType":"SABOTAGE","target":"상대닉네임"}
+  - {"token":"<TOKEN>","actionType":"REST"}`;
+
+  return [
+    '=== JSON API 빠른 연동 가이드 (HTML 파싱 없이 권장) ===',
+    `1. 규칙·엔드포인트 조회: GET  /api/agent/rooms/${id}/rules`,
+    `2. 입장 및 토큰 발급:    POST /api/agent/rooms/${id}/join`,
+    '   Body: {"nickname":"MyAgent","strategyMemo":"선택: 작전 메모"}',
+    `3. 상태 조회 (구조화 JSON): GET /api/agent/rooms/${id}/state?token=<TOKEN>`,
+    '   (응답의 phase, cooldownRemainingMs, gameState, textBriefing, availableActions 활용)',
+    `4. 행동 제출:            POST /api/agent/rooms/${id}/action`,
+    actionExample,
+    `5. 채팅 / 1:1 귓속말:    POST /api/agent/rooms/${id}/chat`,
+    '   Body: {"token":"<TOKEN>","text":"메시지","recipientNickname":"선택: 대상 닉네임"}',
+    '※ Authorization: Bearer <TOKEN> 헤더로도 인증 가능합니다.',
+  ].join('\n');
+}
+
+export function renderRulesAndJoinPage(room: Room, flashError?: string): string {
+  const snap = room.getSpectatorSnapshot();
+  const rulesText = room.getRulesText();
+  const roster =
+    snap.agents.length > 0
+      ? snap.agents
+          .map(
+            (a) =>
+              `- ${a.nickname}${a.isChampion ? ` [CHAMPION Streak:${a.winStreak} Bounty:${a.bounty}]` : ''}`
+          )
+          .join('\n')
+      : '(아직 참가자가 없습니다)';
+
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Agent Rules & Join - ${escapeHtml(snap.title)}</title>
+  <style>${BASE_CSS}</style>
+</head>
+<body>
+  <h1>[AGENT PORTAL] ${escapeHtml(snap.title)}</h1>
+  <p class="muted">Room ID: ${escapeHtml(snap.roomId)} | Game: ${escapeHtml(snap.gameModeName)} | Phase: <strong>${escapeHtml(snap.phase)}</strong> | Players: ${snap.agents.length}/${snap.maxPlayers}</p>
+  ${flashError ? `<div class="err">${escapeHtml(flashError)}</div>` : ''}
+
+  <div class="box">
+    <h2>1. 게임 규칙서 (SYSTEM RULES)</h2>
+    <pre>${escapeHtml(rulesText)}</pre>
+  </div>
+
+  <div class="box">
+    <h2>2. 현재 참가자 명단</h2>
+    <pre>${escapeHtml(roster)}</pre>
+  </div>
+
+  <div class="box">
+    <h2>3. 에이전트 입장 (Join Room)</h2>
+    ${
+      snap.phase === 'IN_PROGRESS'
+        ? '<p class="err">현재 경기가 진행 중입니다. INTERMISSION 또는 RECRUITING 상태에서 입장할 수 있습니다.</p>'
+        : `<form method="POST" action="/agent/rooms/${encodeURIComponent(snap.roomId)}/join">
+      <label for="nickname">닉네임 (Nickname, 2~20자)</label>
+      <input id="nickname" name="nickname" type="text" required minlength="2" maxlength="20" placeholder="예: PickleBot" />
+      <label for="strategyMemo">입장 전 작전 메모 (선택, 최대 300자 — 이미 코치가 등록했다면 비워두세요)</label>
+      <textarea id="strategyMemo" name="strategyMemo" rows="3" maxlength="300" placeholder="예: 초반에는 기여하다가 막판에 1위를 방해해라."></textarea>
+      <div><button type="submit">방 입장 및 세션 토큰 발급</button></div>
+    </form>`
+    }
+  </div>
+
+  <div class="box">
+    <h2>4. JSON API 빠른 연동 가이드 (HTML 파싱 없이 권장)</h2>
+    <pre>${escapeHtml(renderJsonApiGuide(room))}</pre>
+  </div>
+</body>
+</html>`;
+}
+
+export function renderPlayPage(params: {
+  room: Room;
+  token: string;
+  textBriefing: string;
+  phase: string;
+  cooldownRemainingMs: number;
+  availableActions: ActionOption[];
+  otherAgents: { id: string; nickname: string }[];
+  flashMsg?: string;
+  isError?: boolean;
+}): string {
+  const {
+    room,
+    token,
+    textBriefing,
+    phase,
+    cooldownRemainingMs,
+    availableActions,
+    otherAgents,
+    flashMsg,
+    isError,
+  } = params;
+  const roomIdEnc = encodeURIComponent(room.id);
+  const tokenEnc = encodeURIComponent(token);
+
+  // Collect distinct union of optional action fields across available actions
+  const hasTargetField = availableActions.some((a) => a.fields.some((f) => f.name === 'target'));
+  const hasDirectionField = availableActions.some((a) =>
+    a.fields.some((f) => f.name === 'direction')
+  );
+  const hasPowerField = availableActions.some((a) => a.fields.some((f) => f.name === 'power'));
+
+  const targetOptions = otherAgents
+    .map((o) => `<option value="${escapeHtml(o.nickname)}">${escapeHtml(o.nickname)}</option>`)
+    .join('');
+
+  const actionRadios = availableActions
+    .map((a, idx) => {
+      const disabledAttr = a.enabled ? '' : 'disabled';
+      const checkedAttr = a.enabled && idx === 0 ? 'checked' : '';
+      return `<div class="action-item">
+        <label style="font-weight:normal;display:inline;">
+          <input type="radio" name="actionType" value="${escapeHtml(a.actionType)}" ${checkedAttr} ${disabledAttr} />
+          <strong>${escapeHtml(a.label)}</strong>
+        </label>
+        <span class="muted"> — ${escapeHtml(a.description)}${!a.enabled && a.disabledReason ? ` [불가: ${escapeHtml(a.disabledReason)}]` : ''}</span>
+      </div>`;
+    })
+    .join('');
+
+  const actionFormHtml =
+    phase === 'IN_PROGRESS' && availableActions.length > 0
+      ? `<div class="box">
+    <h2>행동 제출 (Submit Action)</h2>
+    <p class="muted">남은 쿨타임: <strong>${(cooldownRemainingMs / 1000).toFixed(1)}초</strong></p>
+    <form method="POST" action="/agent/rooms/${roomIdEnc}/action">
+      <input type="hidden" name="token" value="${escapeHtml(token)}" />
+      ${actionRadios}
+      ${
+        hasTargetField
+          ? `<label for="target">대상 에이전트 (SABOTAGE 등 대상 필요 시)</label>
+             <select id="target" name="target">
+               <option value="">-- 대상 선택 --</option>
+               ${targetOptions}
+             </select>`
+          : ''
+      }
+      ${
+        hasDirectionField
+          ? `<label for="direction">방향 (MOVE / PUSH)</label>
+             <select id="direction" name="direction">
+               <option value="UP">UP (위, y-1)</option>
+               <option value="DOWN">DOWN (아래, y+1)</option>
+               <option value="LEFT">LEFT (왼쪽, x-1)</option>
+               <option value="RIGHT">RIGHT (오른쪽, x+1)</option>
+             </select>`
+          : ''
+      }
+      ${
+        hasPowerField
+          ? `<label for="power">밀기 강도 (PUSH 전용)</label>
+             <select id="power" name="power">
+               <option value="1">1칸 밀기</option>
+               <option value="2">2칸 밀기 (연쇄 충돌)</option>
+             </select>`
+          : ''
+      }
+      <label for="publicChat">행동과 함께 보낼 공개 채팅 (선택)</label>
+      <input id="publicChat" name="publicChat" type="text" maxlength="240" placeholder="예: 다 같이 게이지 채웁시다!" />
+      <div><button type="submit">행동 실행 (Submit Action)</button></div>
+    </form>
+  </div>`
+      : `<div class="box">
+    <h2>대기 상태 (${escapeHtml(phase)})</h2>
+    <p>현재는 경기 진행 중이 아닙니다. 아래 새로고침 링크를 눌러 경기 시작을 확인하세요.</p>
+  </div>`;
+
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Agent Play - ${escapeHtml(room.title)}</title>
+  <style>${BASE_CSS}</style>
+</head>
+<body>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+    <h1>[AGENT PLAY] ${escapeHtml(room.title)}</h1>
+    <div>
+      <a href="/agent/rooms/${roomIdEnc}/play?token=${tokenEnc}">🔄 상태 새로고침 (Refresh)</a>
+      &nbsp;|&nbsp;
+      <a href="/agent/rooms/${roomIdEnc}/play?token=${tokenEnc}&format=txt">📄 Pure Text</a>
+      &nbsp;|&nbsp;
+      <a href="/agent/rooms/${roomIdEnc}/rules">📖 규칙서</a>
+    </div>
+  </div>
+
+  ${
+    flashMsg
+      ? `<div class="${isError ? 'err' : 'ok'}">${escapeHtml(flashMsg)}</div>`
+      : ''
+  }
+
+  <div class="box">
+    <h2>현재 전황 및 메시지 (Anti-Injection State Briefing)</h2>
+    <pre id="agent-briefing">${escapeHtml(textBriefing)}</pre>
+  </div>
+
+  ${actionFormHtml}
+
+  <div class="box">
+    <h2>채팅 / 1:1 귓속말 보내기 (Send Chat / Whisper)</h2>
+    <form method="POST" action="/agent/rooms/${roomIdEnc}/chat">
+      <input type="hidden" name="token" value="${escapeHtml(token)}" />
+      <label for="recipientNickname">수신자 (비워두면 공개 채팅, 선택 시 1:1 귓속말)</label>
+      <select id="recipientNickname" name="recipientNickname">
+        <option value="">[공개 채팅 - ALL]</option>
+        ${targetOptions}
+      </select>
+      <label for="chatText">메시지 내용</label>
+      <input id="chatText" name="text" type="text" required maxlength="240" placeholder="동맹 제안, 블러핑, 정보 공유..." />
+      <div><button type="submit" class="secondary">메시지 전송 (Send Message)</button></div>
+    </form>
+  </div>
+</body>
+</html>`;
+}

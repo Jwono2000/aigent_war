@@ -1,0 +1,204 @@
+import React, { useEffect, useState } from 'react';
+import { GameInfo, RoomSummary } from '../types';
+
+export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ onOpenRoom }) => {
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [games, setGames] = useState<GameInfo[]>([]);
+  const [gameModeId, setGameModeId] = useState('crumbling_island');
+  const [title, setTitle] = useState('');
+  const [cooldown, setCooldown] = useState('6');
+  const [autoRepeat, setAutoRepeat] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+
+  const loadData = async () => {
+    const [rRes, gRes] = await Promise.all([fetch('/api/rooms'), fetch('/api/games')]);
+    const rData = await rRes.json();
+    const gData = await gRes.json();
+    if (rData.ok) setRooms(rData.rooms);
+    if (gData.ok) setGames(gData.games);
+  };
+
+  useEffect(() => {
+    loadData();
+    const id = setInterval(loadData, 3000);
+    return () => clearInterval(id);
+  }, []);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const res = await fetch('/api/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gameModeId,
+        title: title.trim() || undefined,
+        overrides: {
+          actionCooldownSec: Number(cooldown) || 6,
+          autoRepeat,
+        },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.error ?? '방 생성 실패');
+      return;
+    }
+    onOpenRoom(data.room.roomId);
+  };
+
+  const handleCloseRoom = async (roomId: string, roomTitle: string) => {
+    if (!window.confirm(`"${roomTitle}" 방을 닫고 삭제할까요?`)) return;
+    await fetch(`/api/rooms/${roomId}`, { method: 'DELETE' });
+    loadData();
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 20 }}>🏟️ 3D 물리 테스트 아레나 ({rooms.length}개 방)</h2>
+          <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>
+            방에 입장한 뒤 <strong>테스트 플레이어 추가 → 게임 시작 / 정지</strong>를 바로 조작할 수 있습니다.
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn-ghost" onClick={loadData}>
+            새로고침
+          </button>
+          <button className="btn-ghost" onClick={() => setShowCreate((v) => !v)}>
+            {showCreate ? '생성 폼 닫기' : '+ 추가 방 만들기'}
+          </button>
+        </div>
+      </div>
+
+      <div className="room-cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
+        {rooms.map((r) => {
+          const isIsland = r.gameModeId === 'crumbling_island';
+          return (
+            <div
+              key={r.roomId}
+              className="card"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+                padding: '20px',
+                borderColor: isIsland ? 'rgba(56, 189, 248, 0.4)' : 'rgba(52, 211, 153, 0.4)',
+                background: isIsland
+                  ? 'linear-gradient(145deg, #131c29 0%, #0f1724 100%)'
+                  : 'linear-gradient(145deg, #112224 0%, #0f1724 100%)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <strong style={{ fontSize: 18 }}>{r.title}</strong>
+                <span
+                  className={`badge ${
+                    r.phase === 'IN_PROGRESS' ? 'green' : r.phase === 'INTERMISSION' ? 'amber' : ''
+                  }`}
+                >
+                  {r.phase}
+                </span>
+              </div>
+
+              <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                {isIsland
+                  ? '10×10 입체 섬에서 실제 충돌·밀려남·협동 합력(ASSIST)으로 상대를 바다로 떨어뜨리는 3D 물리 서바이벌!'
+                  : '갑판과 3인승 구명보트 사이에서 돌진 방해(SABOTAGE)·협동 지원(ASSIST)·기여(CONTRIBUTE)가 충돌하는 3D 심리전!'}
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, fontSize: 12.5, color: '#cbd5e1', flexWrap: 'wrap' }}>
+                <span className="badge">인원 {r.playerCount}/{r.maxPlayers}</span>
+                <span className="badge amber">#{r.matchNumber}경기</span>
+                {r.championNickname && <span className="badge green">👑 챔피언: {r.championNickname}</span>}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                <button
+                  className="btn-primary"
+                  style={{ flex: 1, padding: '10px 14px', fontSize: 14 }}
+                  onClick={() => onOpenRoom(r.roomId)}
+                >
+                  🎮 입장하기 (관전 &amp; 테스트)
+                </button>
+                <a
+                  href={`/agent/rooms/${r.roomId}/rules`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 8,
+                    background: '#1e293b',
+                    color: '#58a6ff',
+                    textDecoration: 'none',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  규칙서
+                </a>
+                <button
+                  className="btn-danger"
+                  style={{ padding: '10px 12px' }}
+                  onClick={() => handleCloseRoom(r.roomId, r.title)}
+                  title="방 닫기"
+                >
+                  🗑️
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {showCreate && (
+        <div className="card" style={{ maxWidth: 460 }}>
+          <h3>⚔️ 추가 방 생성</h3>
+          <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <label style={{ fontSize: 12, color: 'var(--muted)' }}>게임 모드</label>
+            <select value={gameModeId} onChange={(e) => setGameModeId(e.target.value)}>
+              {games.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+
+            <label style={{ fontSize: 12, color: 'var(--muted)' }}>방 제목 (선택)</label>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="예: 커스텀 테스트 방"
+            />
+
+            <label style={{ fontSize: 12, color: 'var(--muted)' }}>행동 쿨타임 (초)</label>
+            <input
+              type="number"
+              min="1"
+              max="30"
+              value={cooldown}
+              onChange={(e) => setCooldown(e.target.value)}
+            />
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={autoRepeat}
+                onChange={(e) => setAutoRepeat(e.target.checked)}
+              />
+              자동 시작/반복 켜기
+            </label>
+
+            {error && <div style={{ color: '#f87171', fontSize: 12 }}>{error}</div>}
+            <button type="submit" className="btn-primary">
+              방 생성 및 입장
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};
