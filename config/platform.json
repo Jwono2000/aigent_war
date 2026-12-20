@@ -10,5 +10,6 @@
   "maxStrategyMemoLength": 800,
   "maxChatLength": 240,
   "bountyBase": 100,
-  "bountyIncrementPerWin": 50
+  "bountyIncrementPerWin": 50,
+  "maxRooms": 10
 }

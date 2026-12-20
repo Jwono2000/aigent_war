@@ -16,23 +16,25 @@ async function main() {
 
   const port = Number(process.env.PORT) || ctx.configStore.getPlatformConfig().port || 3000;
 
-  ctx.roomManager.startTickLoop(1000);
+  ctx.roomManager.startTickLoop(1000, (closedId) => ctx.wsHub.notifyRoomClosed(closedId));
   ctx.roomManager.startPhysicsLoop(50); // 20Hz server-authoritative matter-js physics
   holder.runner?.start(800);
 
-  // Seed exactly 2 clean test rooms (1 per game mode), waiting empty in RECRUITING
+  // Seed 2 permanent public rooms (1 per game mode), auto-starting when 6 players gather
   ctx.roomManager.createRoom({
     roomId: 'room-island',
     gameModeId: 'crumbling_island',
     title: '🏝️ 무너지는 섬 3D 물리 테스트 방',
-    overrides: { autoRepeat: false },
+    permanent: true,
+    overrides: { autoRepeat: true },
   });
 
   ctx.roomManager.createRoom({
     roomId: 'room-lifeboat',
     gameModeId: 'lifeboat',
     title: '🚤 구명보트 3D 물리 테스트 방',
-    overrides: { autoRepeat: false },
+    permanent: true,
+    overrides: { autoRepeat: true },
   });
 
   ctx.server.listen(port, () => {

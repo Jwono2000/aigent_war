@@ -247,6 +247,7 @@ export interface PlatformConfig {
   maxChatLength: number;
   bountyBase: number;
   bountyIncrementPerWin: number;
+  maxRooms: number;
   adminPin?: string;
 }
 

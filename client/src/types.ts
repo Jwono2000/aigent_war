@@ -183,7 +183,9 @@ export interface RoomSummary {
   gameModeName: string;
   phase: RoomPhase;
   playerCount: number;
+  minPlayers: number;
   maxPlayers: number;
+  joinable: boolean;
   matchNumber: number;
   championNickname: string | null;
   requiresAdminPin: boolean;

@@ -12,7 +12,9 @@ export interface RoomSummary {
   gameModeName: string;
   phase: string;
   playerCount: number;
+  minPlayers: number;
   maxPlayers: number;
+  joinable: boolean;
   matchNumber: number;
   championNickname: string | null;
   requiresAdminPin: boolean;
@@ -20,6 +22,8 @@ export interface RoomSummary {
 
 export class RoomManager {
   private rooms = new Map<string, Room<any, any>>();
+  private permanentRoomIds = new Set<string>();
+  private emptySince = new Map<string, number>();
   private registry: GameModeRegistry;
   private configStore: ConfigStore;
   private leaderboardStore?: LeaderboardStore;
@@ -45,6 +49,10 @@ export class RoomManager {
     return this.leaderboardStore;
   }
 
+  public getMaxRooms(): number {
+    return this.configStore.getPlatformConfig().maxRooms ?? 10;
+  }
+
   public setOnRoomUpdate(cb: (roomId: string, snapshot: SpectatorSnapshot) => void): void {
     this.onRoomUpdate = cb;
     for (const room of this.rooms.values()) {
@@ -64,14 +72,24 @@ export class RoomManager {
     title?: string;
     overrides?: RoomConfigOverrides;
     roomId?: string;
+    permanent?: boolean;
     now?: number;
-  }): { ok: boolean; error?: string; room?: Room<any, any> } {
+  }): { ok: boolean; error?: string; limitReached?: boolean; room?: Room<any, any> } {
     const mode = this.registry.get(params.gameModeId);
     if (!mode) {
       return { ok: false, error: `등록되지 않은 게임 모드입니다: ${params.gameModeId}` };
     }
 
     const platformCfg = this.configStore.getPlatformConfig();
+    const maxRooms = platformCfg.maxRooms ?? 10;
+    if (this.rooms.size >= maxRooms) {
+      return {
+        ok: false,
+        limitReached: true,
+        error: `최대 개설 가능 방 수(${maxRooms}개)에 도달했습니다. 기존 방의 경기가 끝나거나 자리가 날 때까지 기다려 주세요.`,
+      };
+    }
+
     const diskGameCfg = this.configStore.getGameConfig<BaseGameConfig>(params.gameModeId);
     const gameCfg = diskGameCfg ?? mode.getDefaultConfig();
 
@@ -97,11 +115,78 @@ export class RoomManager {
     });
 
     this.rooms.set(id, room);
+    if (params.permanent) {
+      this.permanentRoomIds.add(id);
+    }
     return { ok: true, room };
   }
 
   public getRoom(roomId: string): Room<any, any> | undefined {
     return this.rooms.get(roomId);
+  }
+
+  public findJoinableRoom(gameModeId?: string): Room<any, any> | undefined {
+    const candidates = Array.from(this.rooms.values()).filter((r) => {
+      if (gameModeId && r.gameMode.id !== gameModeId) return false;
+      return r.getPhase() !== 'IN_PROGRESS' && r.getAgents().length < r.gameConfig.maxPlayers;
+    });
+    if (candidates.length === 0) return undefined;
+    // Prefer populated waiting rooms so agents congregate to hit 6 players faster
+    candidates.sort((a, b) => b.getAgents().length - a.getAgents().length);
+    return candidates[0];
+  }
+
+  public findOrCreateJoinableRoom(params: {
+    gameModeId: string;
+    title?: string;
+    overrides?: RoomConfigOverrides;
+    now?: number;
+  }): {
+    ok: boolean;
+    created?: boolean;
+    limitReached?: boolean;
+    error?: string;
+    room?: Room<any, any>;
+  } {
+    const existing = this.findJoinableRoom(params.gameModeId);
+    if (existing) {
+      return { ok: true, created: false, room: existing };
+    }
+    const created = this.createRoom({
+      gameModeId: params.gameModeId,
+      title: params.title,
+      overrides: { autoRepeat: true, ...params.overrides },
+      now: params.now,
+    });
+    if (!created.ok || !created.room) {
+      return { ok: false, limitReached: created.limitReached, error: created.error };
+    }
+    return { ok: true, created: true, room: created.room };
+  }
+
+  public cleanupEmptyExtraRooms(
+    now = Date.now(),
+    emptyTtlMs = 10 * 60 * 1000,
+    onClosed?: (roomId: string) => void
+  ): string[] {
+    const removed: string[] = [];
+    for (const [id, room] of this.rooms.entries()) {
+      if (this.permanentRoomIds.has(id)) continue;
+      if (room.getPhase() === 'RECRUITING' && room.getAgents().length === 0) {
+        const since = this.emptySince.get(id);
+        if (since === undefined) {
+          this.emptySince.set(id, now);
+        } else if (now - since >= emptyTtlMs) {
+          this.rooms.delete(id);
+          this.emptySince.delete(id);
+          removed.push(id);
+          onClosed?.(id);
+        }
+      } else {
+        this.emptySince.delete(id);
+      }
+    }
+    return removed;
   }
 
   public findExternalAgentRoom(
@@ -128,6 +213,7 @@ export class RoomManager {
   public listRooms(): RoomSummary[] {
     return Array.from(this.rooms.values()).map((r) => {
       const snap = r.getSpectatorSnapshot();
+      const joinable = snap.phase !== 'IN_PROGRESS' && snap.agents.length < snap.maxPlayers;
       return {
         roomId: snap.roomId,
         title: snap.title,
@@ -135,7 +221,9 @@ export class RoomManager {
         gameModeName: snap.gameModeName,
         phase: snap.phase,
         playerCount: snap.agents.length,
+        minPlayers: snap.minPlayers,
         maxPlayers: snap.maxPlayers,
+        joinable,
         matchNumber: snap.matchNumber,
         championNickname: snap.championNickname,
         requiresAdminPin: snap.requiresAdminPin,
@@ -144,16 +232,19 @@ export class RoomManager {
   }
 
   public deleteRoom(roomId: string): boolean {
+    this.permanentRoomIds.delete(roomId);
+    this.emptySince.delete(roomId);
     return this.rooms.delete(roomId);
   }
 
-  public startTickLoop(intervalMs = 1000): void {
+  public startTickLoop(intervalMs = 1000, onRoomAutoClosed?: (roomId: string) => void): void {
     if (this.tickTimer) return;
     this.tickTimer = setInterval(() => {
       const now = Date.now();
       for (const room of this.rooms.values()) {
         room.tick(now);
       }
+      this.cleanupEmptyExtraRooms(now, 10 * 60 * 1000, onRoomAutoClosed);
     }, intervalMs);
   }
 

@@ -162,7 +162,7 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
       id: 'lifeboat',
       name: '구명보트 (3D 물리 협동 & 배신)',
       description: '협동 탈출 & 배신',
-      minPlayers: 3,
+      minPlayers: 6,
       maxPlayers: 8,
       actionCooldownSec: 6,
       matchDurationSec: 180,

@@ -36,6 +36,7 @@ async function runE2E() {
       gameModeId: 'lifeboat',
       title: 'E2E Lifeboat Room',
       overrides: {
+        minPlayers: 4,
         actionCooldownSec: 1,
         matchDurationSec: 25,
         intermissionDurationSec: 4,
@@ -186,6 +187,7 @@ async function runE2E() {
       gameModeId: 'crumbling_island',
       title: 'E2E Crumbling Island Room',
       overrides: {
+        minPlayers: 4,
         actionCooldownSec: 1,
         matchDurationSec: 20,
         intermissionDurationSec: 4,
@@ -315,6 +317,33 @@ async function runE2E() {
       lbRes.data.entries.some((e: any) => e.nickname === 'VerifiedHero' && e.isRegistered),
       'VerifiedHero should appear in leaderboard'
     );
+
+    console.log('5. Testing agent room discovery, find-or-create, and 10-room cap...');
+    const agentRoomsRes = await jsonReq(baseUrl, '/api/agent/rooms');
+    assert.strictEqual(agentRoomsRes.status, 200);
+    assert.strictEqual(agentRoomsRes.data.maxRooms, 10);
+
+    const focRes = await jsonReq(baseUrl, '/api/agent/rooms/find-or-create', 'POST', {
+      gameModeId: 'crumbling_island',
+    });
+    assert([200, 201].includes(focRes.status));
+    assert(focRes.data.roomId, 'find-or-create should return a roomId');
+
+    const defaultSixRes = await jsonReq(baseUrl, '/api/rooms', 'POST', {
+      gameModeId: 'crumbling_island',
+      title: 'Default 6-Player Check',
+    });
+    assert.strictEqual(defaultSixRes.status, 201);
+    assert.strictEqual(defaultSixRes.data.room.minPlayers, 6, 'Default minPlayers should be 6');
+
+    let currentRooms = (await jsonReq(baseUrl, '/api/rooms')).data.rooms.length as number;
+    while (currentRooms < 10) {
+      const r = await jsonReq(baseUrl, '/api/rooms', 'POST', { gameModeId: 'lifeboat' });
+      assert.strictEqual(r.status, 201);
+      currentRooms++;
+    }
+    const overCap = await jsonReq(baseUrl, '/api/rooms', 'POST', { gameModeId: 'lifeboat' });
+    assert.strictEqual(overCap.status, 429, 'Creating 11th room should return 429');
 
     console.log('✅ ALL E2E CHECKS PASSED!');
   } finally {

@@ -18,6 +18,56 @@ export function createAgentApiRouter(
 ): Router {
   const router = Router();
 
+  router.get('/rooms', (req: Request, res: Response) => {
+    const gameModeId =
+      typeof req.query.gameModeId === 'string' && req.query.gameModeId.trim()
+        ? req.query.gameModeId.trim()
+        : undefined;
+    const allRooms = roomManager.listRooms();
+    const maxRooms = roomManager.getMaxRooms();
+    const filtered = gameModeId
+      ? allRooms.filter((r) => r.gameModeId === gameModeId)
+      : allRooms;
+
+    res.json({
+      ok: true,
+      rooms: filtered,
+      totalRooms: allRooms.length,
+      maxRooms,
+      canCreateMore: allRooms.length < maxRooms,
+      findOrCreateUrl: '/api/agent/rooms/find-or-create',
+    });
+  });
+
+  router.post('/rooms/find-or-create', (req: Request, res: Response) => {
+    const gameModeId =
+      typeof req.body?.gameModeId === 'string' && req.body.gameModeId.trim()
+        ? req.body.gameModeId.trim()
+        : 'crumbling_island';
+    const title = typeof req.body?.title === 'string' ? req.body.title : undefined;
+
+    const result = roomManager.findOrCreateJoinableRoom({ gameModeId, title });
+    if (!result.ok || !result.room) {
+      res.status(result.limitReached ? 429 : 400).json({ ok: false, error: result.error });
+      return;
+    }
+    const snap = result.room.getSpectatorSnapshot();
+    res.status(result.created ? 201 : 200).json({
+      ok: true,
+      created: Boolean(result.created),
+      roomId: snap.roomId,
+      title: snap.title,
+      gameModeId: snap.gameModeId,
+      phase: snap.phase,
+      playerCount: snap.agents.length,
+      minPlayers: snap.minPlayers,
+      maxPlayers: snap.maxPlayers,
+      joinUrl: `/api/agent/rooms/${snap.roomId}/join`,
+      rulesUrl: `/api/agent/rooms/${snap.roomId}/rules`,
+      htmlRulesUrl: `/agent/rooms/${snap.roomId}/rules`,
+    });
+  });
+
   router.get('/rooms/:roomId/rules', (req: Request, res: Response) => {
     const room = roomManager.getRoom(String(req.params.roomId));
     if (!room) {
@@ -33,9 +83,12 @@ export function createAgentApiRouter(
       gameModeName: room.gameMode.name,
       phase: snap.phase,
       players: snap.agents.map((a) => a.nickname),
+      minPlayers: snap.minPlayers,
       maxPlayers: snap.maxPlayers,
       rulesText: room.getRulesText(),
       endpoints: {
+        listRooms: '/api/agent/rooms',
+        findOrCreateRoom: '/api/agent/rooms/find-or-create',
         rules: `/api/agent/rooms/${room.id}/rules`,
         join: `/api/agent/rooms/${room.id}/join`,
         state: `/api/agent/rooms/${room.id}/state?token={TOKEN}`,

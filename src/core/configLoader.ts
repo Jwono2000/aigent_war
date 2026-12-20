@@ -16,6 +16,7 @@ const PlatformConfigSchema = z.object({
   maxChatLength: z.number().int().positive().default(240),
   bountyBase: z.number().nonnegative().default(100),
   bountyIncrementPerWin: z.number().nonnegative().default(50),
+  maxRooms: z.number().int().min(1).max(50).default(10),
   adminPin: z.string().optional(),
 });
 

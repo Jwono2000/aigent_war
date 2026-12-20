@@ -254,7 +254,7 @@ export const crumblingIslandGameMode: GameMode<CrumblingIslandState, CrumblingIs
       id: 'crumbling_island',
       name: '무너지는 섬 (3D 물리 서바이벌)',
       description: '3D 물리 서바이벌 밀어내기',
-      minPlayers: 2,
+      minPlayers: 6,
       maxPlayers: 8,
       actionCooldownSec: 6,
       matchDurationSec: 240,

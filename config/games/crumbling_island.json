@@ -2,7 +2,7 @@
   "id": "crumbling_island",
   "name": "무너지는 섬 (서바이벌 밀어내기)",
   "description": "10x10 격자 섬에서 외곽이 붕괴하는 가운데 상대를 밀쳐 장외로 탈락시키는 최후의 1인 서바이벌 게임.",
-  "minPlayers": 2,
+  "minPlayers": 6,
   "maxPlayers": 8,
   "actionCooldownSec": 10,
   "matchDurationSec": 300,

@@ -298,7 +298,7 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
           <div>
             <div style={{ fontWeight: 800, fontSize: 17 }}>{snapshot.title}</div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {snapshot.gameModeName} · #{snapshot.matchNumber}경기 · 인원 {snapshot.agents.length}/{snapshot.maxPlayers} · 쿨타임 {snapshot.actionCooldownSec}초
+              {snapshot.gameModeName} · #{snapshot.matchNumber}경기 · 인원 {snapshot.agents.length}/{snapshot.maxPlayers} (최소 {snapshot.minPlayers}명) · 쿨타임 {snapshot.actionCooldownSec}초
             </div>
           </div>
           <span
@@ -322,10 +322,16 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
               </button>
               <button
                 className="btn-primary"
-                onClick={() => handleAddBots(4)}
+                onClick={() => {
+                  const needed = snapshot.minPlayers - snapshot.agents.length;
+                  const count = needed > 0 ? needed : Math.min(2, snapshot.maxPlayers - snapshot.agents.length);
+                  handleAddBots(Math.max(1, count));
+                }}
                 disabled={snapshot.agents.length >= snapshot.maxPlayers}
               >
-                + 테스트 플레이어 4명
+                {snapshot.agents.length < snapshot.minPlayers
+                  ? `+ ${snapshot.minPlayers}명 채우기 (${snapshot.minPlayers - snapshot.agents.length}명)`
+                  : '+ 테스트 플레이어 추가'}
               </button>
             </>
           )}

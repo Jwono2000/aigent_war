@@ -4,11 +4,12 @@ import { LeaderboardPanel } from './LeaderboardPanel';
 
 export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ onOpenRoom }) => {
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [maxRooms, setMaxRooms] = useState(10);
   const [games, setGames] = useState<GameInfo[]>([]);
   const [gameModeId, setGameModeId] = useState('crumbling_island');
   const [title, setTitle] = useState('');
-  const [cooldown, setCooldown] = useState('6');
-  const [autoRepeat, setAutoRepeat] = useState(false);
+  const [cooldown, setCooldown] = useState('10');
+  const [autoRepeat, setAutoRepeat] = useState(true);
   const [hostPin, setHostPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -17,7 +18,10 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
     const [rRes, gRes] = await Promise.all([fetch('/api/rooms'), fetch('/api/games')]);
     const rData = await rRes.json();
     const gData = await gRes.json();
-    if (rData.ok) setRooms(rData.rooms);
+    if (rData.ok) {
+      setRooms(rData.rooms);
+      if (typeof rData.maxRooms === 'number') setMaxRooms(rData.maxRooms);
+    }
     if (gData.ok) setGames(gData.games);
   };
 
@@ -81,24 +85,63 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
     loadData();
   };
 
+  const canCreateMore = rooms.length < maxRooms;
+  const hasJoinableRoom = rooms.some((r) => r.joinable);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 20 }}>🏟️ 3D 물리 테스트 아레나 ({rooms.length}개 방)</h2>
+          <h2 style={{ margin: 0, fontSize: 20 }}>
+            🏟️ 3D 물리 아레나 ({rooms.length} / {maxRooms}개 방)
+          </h2>
           <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>
-            방에 입장한 뒤 <strong>테스트 플레이어 추가 → 게임 시작 / 정지</strong>를 바로 조작할 수 있습니다.
+            최소 <strong>6명</strong>이 모이면 자동 시작됩니다. 빈 방이 없으면 새 방을 개설할 수 있습니다 (최대 {maxRooms}개).
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn-ghost" onClick={loadData}>
             새로고침
           </button>
-          <button className="btn-ghost" onClick={() => setShowCreate((v) => !v)}>
-            {showCreate ? '생성 폼 닫기' : '+ 추가 방 만들기'}
+          <button
+            className="btn-primary"
+            disabled={!showCreate && !canCreateMore}
+            onClick={() => setShowCreate((v) => !v)}
+          >
+            {showCreate
+              ? '생성 폼 닫기'
+              : canCreateMore
+              ? '+ 새 방 만들기'
+              : `방 최대(${maxRooms}개) 도달`}
           </button>
         </div>
       </div>
+
+      {!hasJoinableRoom && (
+        <div
+          className="card"
+          style={{
+            borderColor: '#f59e0b',
+            background: 'rgba(245, 158, 11, 0.12)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ fontSize: 13.5, color: '#fde68a' }}>
+            {canCreateMore
+              ? '현재 바로 입장 가능한 대기 방이 없습니다! 새 방을 개설해 6명이 모이면 자동 시작할 수 있습니다.'
+              : `현재 모든 방이 경기 중/만석이며 최대 개설 한도(${maxRooms}개)에 도달했습니다. 잠시 후 다시 시도하세요.`}
+          </div>
+          {canCreateMore && (
+            <button className="btn-amber" onClick={() => setShowCreate(true)}>
+              + 새 방 바로 만들기
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="room-cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
         {rooms.map((r) => {
@@ -139,7 +182,12 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
               </div>
 
               <div style={{ display: 'flex', gap: 10, fontSize: 12.5, color: '#cbd5e1', flexWrap: 'wrap' }}>
-                <span className="badge">인원 {r.playerCount}/{r.maxPlayers}</span>
+                <span className="badge">
+                  인원 {r.playerCount}/{r.maxPlayers} (시작 {r.minPlayers}명)
+                </span>
+                <span className={`badge ${r.joinable ? 'green' : 'amber'}`}>
+                  {r.joinable ? '입장 가능' : '경기 중/만석'}
+                </span>
                 <span className="badge amber">#{r.matchNumber}경기</span>
                 {r.championNickname && <span className="badge green">👑 챔피언: {r.championNickname}</span>}
               </div>

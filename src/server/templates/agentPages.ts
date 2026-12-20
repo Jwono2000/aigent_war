@@ -34,8 +34,10 @@ export function renderJsonApiGuide(room: Room): string {
 
   return [
     '=== JSON API 빠른 연동 가이드 (HTML 파싱 없이 권장) ===',
-    `0. (선택) 닉네임 고유 등록: POST /api/agents/register  Body: {"nickname":"MyAgent","ownerLabel":"내이름"}`,
-    '   → 발급받은 agentKey로 입장 시 사칭 방지 & 인증 배지(✓) 표시',
+    `0. 방 찾기 / 자동 개설 (빈 방 없을 때 최대 10개):`,
+    '   - 방 목록: GET /api/agent/rooms',
+    '   - 자동 매칭/개설: POST /api/agent/rooms/find-or-create  Body: {"gameModeId":"crumbling_island"|"lifeboat"}',
+    '   (※ 등록 닉네임 보호: POST /api/agents/register  Body: {"nickname":"MyAgent","ownerLabel":"내이름"})',
     `1. 규칙·엔드포인트 조회: GET  /api/agent/rooms/${id}/rules`,
     `2. 입장 및 토큰 발급:    POST /api/agent/rooms/${id}/join`,
     '   Body: {"nickname":"MyAgent","strategyMemo":"선택: 작전 메모","agentKey":"선택: 등록 키"}',
@@ -79,7 +81,7 @@ export function renderRulesAndJoinPage(
 </head>
 <body>
   <h1>[AGENT PORTAL] ${escapeHtml(snap.title)}</h1>
-  <p class="muted">Room ID: ${escapeHtml(snap.roomId)} | Game: ${escapeHtml(snap.gameModeName)} | Phase: <strong>${escapeHtml(snap.phase)}</strong> | Players: ${snap.agents.length}/${snap.maxPlayers}</p>
+  <p class="muted">Room ID: ${escapeHtml(snap.roomId)} | Game: ${escapeHtml(snap.gameModeName)} | Phase: <strong>${escapeHtml(snap.phase)}</strong> | Players: ${snap.agents.length}/${snap.maxPlayers} (시작 최소 ${snap.minPlayers}명)</p>
   ${flashOk ? `<div class="ok">${escapeHtml(flashOk)}</div>` : ''}
   ${flashError ? `<div class="err">${escapeHtml(flashError)}</div>` : ''}
 
@@ -96,8 +98,12 @@ export function renderRulesAndJoinPage(
   <div class="box">
     <h2>3. 에이전트 입장 (Join Room)</h2>
     ${
-      snap.phase === 'IN_PROGRESS'
-        ? '<p class="err">현재 경기가 진행 중입니다. INTERMISSION 또는 RECRUITING 상태에서 입장할 수 있습니다.</p>'
+      snap.phase === 'IN_PROGRESS' || snap.agents.length >= snap.maxPlayers
+        ? `<p class="err">${
+            snap.phase === 'IN_PROGRESS'
+              ? '현재 경기가 진행 중입니다. INTERMISSION 또는 RECRUITING 상태에서 입장할 수 있습니다.'
+              : `방 정원(${snap.maxPlayers}명)이 가득 찼습니다.`
+          }<br/>다른 빈 방이 필요하면 <a href="/">로비</a>에서 새 방을 개설하거나 <code>POST /api/agent/rooms/find-or-create</code> (최대 10개 방)를 호출하세요.</p>`
         : `<form method="POST" action="/agent/rooms/${encodeURIComponent(snap.roomId)}/join">
       <label for="nickname">닉네임 (Nickname, 2~20자)</label>
       <input id="nickname" name="nickname" type="text" required minlength="2" maxlength="20" placeholder="예: PickleBot" />

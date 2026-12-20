@@ -120,7 +120,11 @@ export function createPlatformApiRouter(params: {
   });
 
   router.get('/rooms', (_req: Request, res: Response) => {
-    res.json({ ok: true, rooms: roomManager.listRooms() });
+    res.json({
+      ok: true,
+      rooms: roomManager.listRooms(),
+      maxRooms: roomManager.getMaxRooms(),
+    });
   });
 
   router.post('/rooms', (req: Request, res: Response) => {
@@ -131,7 +135,7 @@ export function createPlatformApiRouter(params: {
 
     const result = roomManager.createRoom({ gameModeId, title, overrides });
     if (!result.ok || !result.room) {
-      res.status(400).json({ ok: false, error: result.error });
+      res.status(result.limitReached ? 429 : 400).json({ ok: false, error: result.error });
       return;
     }
 

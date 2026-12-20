@@ -383,4 +383,58 @@ describe('Core Platform: Sanitizer, Cooldowns, State Machine, Coaching & Champio
     expect(rm.findExternalAgentRoom('solohero', r1.id)).toBeUndefined();
     expect(rm.findExternalAgentRoom('PracticeBot', r2.id)).toBeUndefined();
   });
+
+  it('defaults minPlayers to 6, enforces 10-room cap, supports findOrCreate and empty-room cleanup', () => {
+    registerAllGames();
+    expect(defaultConfigStore.getGameConfig<any>('crumbling_island')?.minPlayers).toBe(6);
+    expect(defaultConfigStore.getGameConfig<any>('lifeboat')?.minPlayers).toBe(6);
+
+    const rm = new RoomManager();
+    const baseTime = 1_000_000;
+
+    // Seed 1 permanent room and test findOrCreate reuses joinable room
+    const perm = rm.createRoom({
+      roomId: 'perm-island',
+      gameModeId: 'crumbling_island',
+      permanent: true,
+      now: baseTime,
+    }).room!;
+    const reused = rm.findOrCreateJoinableRoom({
+      gameModeId: 'crumbling_island',
+      now: baseTime,
+    });
+    expect(reused.ok).toBe(true);
+    expect(reused.created).toBe(false);
+    expect(reused.room?.id).toBe('perm-island');
+
+    // Fill perm room and start match -> findOrCreate creates a new room
+    for (let i = 1; i <= 6; i++) {
+      perm.joinAgent({ nickname: `P${i}`, isBot: true, now: baseTime });
+    }
+    expect(perm.startMatch(baseTime).ok).toBe(true);
+
+    const autoNew = rm.findOrCreateJoinableRoom({
+      gameModeId: 'crumbling_island',
+      now: baseTime,
+    });
+    expect(autoNew.ok).toBe(true);
+    expect(autoNew.created).toBe(true);
+    expect(autoNew.room?.id).not.toBe('perm-island');
+    expect(autoNew.room?.getSpectatorSnapshot(baseTime).autoRepeat).toBe(true);
+
+    // Fill up to maxRooms (10), then 11th must fail with limitReached
+    while (rm.listRooms().length < rm.getMaxRooms()) {
+      expect(rm.createRoom({ gameModeId: 'lifeboat', now: baseTime }).ok).toBe(true);
+    }
+    const over = rm.createRoom({ gameModeId: 'lifeboat', now: baseTime });
+    expect(over.ok).toBe(false);
+    expect(over.limitReached).toBe(true);
+
+    // Cleanup empty extra rooms after 10 min keeps permanent room intact
+    rm.cleanupEmptyExtraRooms(baseTime);
+    const removed = rm.cleanupEmptyExtraRooms(baseTime + 11 * 60 * 1000);
+    expect(removed.length).toBe(9);
+    expect(rm.getRoom('perm-island')).toBeDefined();
+    expect(rm.listRooms().length).toBe(1);
+  });
 });

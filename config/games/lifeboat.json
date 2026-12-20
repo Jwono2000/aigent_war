@@ -2,7 +2,7 @@
   "id": "lifeboat",
   "name": "구명보트 (협동 탈출 & 배신)",
   "description": "8명이 제한 시간 내 공동 탈출 게이지를 채워야 하지만, 실제 탈출 정원은 3명뿐인 협동과 배신의 심리전 게임.",
-  "minPlayers": 3,
+  "minPlayers": 6,
   "maxPlayers": 8,
   "actionCooldownSec": 10,
   "matchDurationSec": 240,
