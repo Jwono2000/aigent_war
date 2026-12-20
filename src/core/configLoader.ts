@@ -16,6 +16,7 @@ const PlatformConfigSchema = z.object({
   maxChatLength: z.number().int().positive().default(240),
   bountyBase: z.number().nonnegative().default(100),
   bountyIncrementPerWin: z.number().nonnegative().default(50),
+  adminPin: z.string().optional(),
 });
 
 export interface LifeboatConfig {
@@ -173,7 +174,11 @@ export class ConfigStore {
   }
 
   public getPlatformConfig(): PlatformConfig {
-    return { ...this.configs.platform };
+    const envPin = process.env.ADMIN_PIN?.trim();
+    return {
+      ...this.configs.platform,
+      adminPin: envPin || this.configs.platform.adminPin?.trim() || undefined,
+    };
   }
 
   public getGameConfig<T extends object>(gameId: string): T | undefined {

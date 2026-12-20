@@ -8,6 +8,7 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
   const [title, setTitle] = useState('');
   const [cooldown, setCooldown] = useState('6');
   const [autoRepeat, setAutoRepeat] = useState(false);
+  const [hostPin, setHostPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
@@ -37,6 +38,7 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
         overrides: {
           actionCooldownSec: Number(cooldown) || 6,
           autoRepeat,
+          hostPin: hostPin.trim() || undefined,
         },
       }),
     });
@@ -45,12 +47,36 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
       setError(data.error ?? '방 생성 실패');
       return;
     }
+    if (hostPin.trim()) {
+      sessionStorage.setItem(`aigent_war_pin_${data.room.roomId}`, hostPin.trim());
+    }
     onOpenRoom(data.room.roomId);
   };
 
   const handleCloseRoom = async (roomId: string, roomTitle: string) => {
     if (!window.confirm(`"${roomTitle}" 방을 닫고 삭제할까요?`)) return;
-    await fetch(`/api/rooms/${roomId}`, { method: 'DELETE' });
+    const savedPin =
+      sessionStorage.getItem(`aigent_war_pin_${roomId}`) ||
+      sessionStorage.getItem('aigent_war_global_pin') ||
+      '';
+    let res = await fetch(`/api/rooms/${roomId}`, {
+      method: 'DELETE',
+      headers: savedPin ? { 'x-admin-pin': savedPin } : undefined,
+    });
+    if (res.status === 403) {
+      const entered = window.prompt(`"${roomTitle}" 방장/관리자 PIN을 입력하세요:`);
+      if (!entered?.trim()) return;
+      const pin = entered.trim();
+      sessionStorage.setItem(`aigent_war_pin_${roomId}`, pin);
+      res = await fetch(`/api/rooms/${roomId}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-pin': pin },
+      });
+      if (!res.ok) {
+        window.alert('PIN이 일치하지 않습니다.');
+        return;
+      }
+    }
     loadData();
   };
 
@@ -92,7 +118,10 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: 18 }}>{r.title}</strong>
+                <strong style={{ fontSize: 18 }}>
+                  {r.requiresAdminPin ? '🔐 ' : ''}
+                  {r.title}
+                </strong>
                 <span
                   className={`badge ${
                     r.phase === 'IN_PROGRESS' ? 'green' : r.phase === 'INTERMISSION' ? 'amber' : ''
@@ -181,6 +210,14 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
               max="30"
               value={cooldown}
               onChange={(e) => setCooldown(e.target.value)}
+            />
+
+            <label style={{ fontSize: 12, color: 'var(--muted)' }}>방장 PIN (선택 — 설정 시 방 제어·삭제 보호)</label>
+            <input
+              type="password"
+              value={hostPin}
+              onChange={(e) => setHostPin(e.target.value)}
+              placeholder="예: 1234 (비워두면 누구나 제어 가능)"
             />
 
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>

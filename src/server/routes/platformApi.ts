@@ -7,6 +7,17 @@ export interface BotController {
   addBotsToRoom(roomId: string, count: number): { ok: boolean; error?: string; added: string[] };
 }
 
+function extractAdminPin(req: Request): string | undefined {
+  const headerPin = req.headers['x-admin-pin'];
+  if (typeof headerPin === 'string' && headerPin.trim()) {
+    return headerPin.trim();
+  }
+  if (typeof req.body?.adminPin === 'string' && req.body.adminPin.trim()) {
+    return req.body.adminPin.trim();
+  }
+  return undefined;
+}
+
 export function createPlatformApiRouter(params: {
   roomManager: RoomManager;
   configStore: ConfigStore;
@@ -15,6 +26,14 @@ export function createPlatformApiRouter(params: {
 }): Router {
   const { roomManager, configStore, botController, onRoomClosed } = params;
   const router = Router();
+
+  const rejectPin = (res: Response): void => {
+    res.status(403).json({
+      ok: false,
+      error: '관리자/방장 PIN이 필요합니다.',
+      requiresPin: true,
+    });
+  };
 
   router.get('/health', (_req: Request, res: Response) => {
     res.json({ ok: true, timestamp: Date.now() });
@@ -40,7 +59,8 @@ export function createPlatformApiRouter(params: {
   router.post('/rooms', (req: Request, res: Response) => {
     const gameModeId = String(req.body?.gameModeId ?? 'lifeboat');
     const title = typeof req.body?.title === 'string' ? req.body.title : undefined;
-    const overrides = req.body?.overrides && typeof req.body.overrides === 'object' ? req.body.overrides : undefined;
+    const overrides =
+      req.body?.overrides && typeof req.body.overrides === 'object' ? req.body.overrides : undefined;
 
     const result = roomManager.createRoom({ gameModeId, title, overrides });
     if (!result.ok || !result.room) {
@@ -63,62 +83,14 @@ export function createPlatformApiRouter(params: {
     res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
   });
 
-  router.post('/rooms/:roomId/stop', (req: Request, res: Response) => {
-    const room = roomManager.getRoom(String(req.params.roomId));
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    const result = room.stopMatch();
-    if (!result.ok) {
-      res.status(400).json(result);
-      return;
-    }
-    res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
-  });
-
-  router.post('/rooms/:roomId/settings', (req: Request, res: Response) => {
-    const room = roomManager.getRoom(String(req.params.roomId));
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    if (req.body?.autoRepeat !== undefined) {
-      room.setAutoRepeat(Boolean(req.body.autoRepeat));
-    }
-    res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
-  });
-
-  router.delete('/rooms/:roomId/bots', (req: Request, res: Response) => {
-    const room = roomManager.getRoom(String(req.params.roomId));
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    const result = room.clearBots();
-    if (!result.ok) {
-      res.status(400).json(result);
-      return;
-    }
-    res.json({ ok: true, removedCount: result.removedCount, snapshot: room.getSpectatorSnapshot() });
-  });
-
-  router.delete('/rooms/:roomId', (req: Request, res: Response) => {
-    const roomId = String(req.params.roomId);
-    const room = roomManager.getRoom(roomId);
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    onRoomClosed?.(roomId);
-    roomManager.deleteRoom(roomId);
-    res.json({ ok: true });
-  });
-
   router.post('/rooms/:roomId/start', (req: Request, res: Response) => {
     const room = roomManager.getRoom(String(req.params.roomId));
     if (!room) {
       res.status(404).json({ ok: false, error: 'Room not found' });
+      return;
+    }
+    if (!room.verifyAdminPin(extractAdminPin(req))) {
+      rejectPin(res);
       return;
     }
     const result = room.startMatch();
@@ -135,6 +107,10 @@ export function createPlatformApiRouter(params: {
       res.status(404).json({ ok: false, error: 'Room not found' });
       return;
     }
+    if (!room.verifyAdminPin(extractAdminPin(req))) {
+      rejectPin(res);
+      return;
+    }
     const result = room.stopMatch();
     if (!result.ok) {
       res.status(400).json(result);
@@ -143,48 +119,14 @@ export function createPlatformApiRouter(params: {
     res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
   });
 
-  router.post('/rooms/:roomId/settings', (req: Request, res: Response) => {
-    const room = roomManager.getRoom(String(req.params.roomId));
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    if (req.body?.autoRepeat !== undefined) {
-      room.setAutoRepeat(Boolean(req.body.autoRepeat));
-    }
-    res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
-  });
-
-  router.delete('/rooms/:roomId/bots', (req: Request, res: Response) => {
-    const room = roomManager.getRoom(String(req.params.roomId));
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    const result = room.clearBots();
-    if (!result.ok) {
-      res.status(400).json(result);
-      return;
-    }
-    res.json({ ok: true, removedCount: result.removedCount, snapshot: room.getSpectatorSnapshot() });
-  });
-
-  router.delete('/rooms/:roomId', (req: Request, res: Response) => {
-    const roomId = String(req.params.roomId);
-    const room = roomManager.getRoom(roomId);
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    onRoomClosed?.(roomId);
-    roomManager.deleteRoom(roomId);
-    res.json({ ok: true });
-  });
-
   router.post('/rooms/:roomId/next-round', (req: Request, res: Response) => {
     const room = roomManager.getRoom(String(req.params.roomId));
     if (!room) {
       res.status(404).json({ ok: false, error: 'Room not found' });
+      return;
+    }
+    if (!room.verifyAdminPin(extractAdminPin(req))) {
+      rejectPin(res);
       return;
     }
     const result = room.advanceFromIntermission();
@@ -195,24 +137,14 @@ export function createPlatformApiRouter(params: {
     res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
   });
 
-  router.post('/rooms/:roomId/stop', (req: Request, res: Response) => {
-    const room = roomManager.getRoom(String(req.params.roomId));
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'Room not found' });
-      return;
-    }
-    const result = room.stopMatch();
-    if (!result.ok) {
-      res.status(400).json(result);
-      return;
-    }
-    res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
-  });
-
   router.post('/rooms/:roomId/settings', (req: Request, res: Response) => {
     const room = roomManager.getRoom(String(req.params.roomId));
     if (!room) {
       res.status(404).json({ ok: false, error: 'Room not found' });
+      return;
+    }
+    if (!room.verifyAdminPin(extractAdminPin(req))) {
+      rejectPin(res);
       return;
     }
     if (req.body?.autoRepeat !== undefined) {
@@ -221,10 +153,38 @@ export function createPlatformApiRouter(params: {
     res.json({ ok: true, snapshot: room.getSpectatorSnapshot() });
   });
 
+  router.post('/rooms/:roomId/bots', (req: Request, res: Response) => {
+    const roomId = String(req.params.roomId);
+    const room = roomManager.getRoom(roomId);
+    if (!room) {
+      res.status(404).json({ ok: false, error: 'Room not found' });
+      return;
+    }
+    if (!room.verifyAdminPin(extractAdminPin(req))) {
+      rejectPin(res);
+      return;
+    }
+    if (!botController) {
+      res.status(501).json({ ok: false, error: 'Bot controller not configured' });
+      return;
+    }
+    const count = Math.min(8, Math.max(1, Number(req.body?.count ?? 4)));
+    const result = botController.addBotsToRoom(roomId, count);
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    res.status(201).json(result);
+  });
+
   router.delete('/rooms/:roomId/bots', (req: Request, res: Response) => {
     const room = roomManager.getRoom(String(req.params.roomId));
     if (!room) {
       res.status(404).json({ ok: false, error: 'Room not found' });
+      return;
+    }
+    if (!room.verifyAdminPin(extractAdminPin(req))) {
+      rejectPin(res);
       return;
     }
     const result = room.clearBots();
@@ -242,23 +202,13 @@ export function createPlatformApiRouter(params: {
       res.status(404).json({ ok: false, error: 'Room not found' });
       return;
     }
+    if (!room.verifyAdminPin(extractAdminPin(req))) {
+      rejectPin(res);
+      return;
+    }
     onRoomClosed?.(roomId);
     roomManager.deleteRoom(roomId);
     res.json({ ok: true });
-  });
-
-  router.post('/rooms/:roomId/bots', (req: Request, res: Response) => {
-    if (!botController) {
-      res.status(501).json({ ok: false, error: 'Bot controller not configured' });
-      return;
-    }
-    const count = Math.min(8, Math.max(1, Number(req.body?.count ?? 4)));
-    const result = botController.addBotsToRoom(String(req.params.roomId), count);
-    if (!result.ok) {
-      res.status(400).json(result);
-      return;
-    }
-    res.status(201).json(result);
   });
 
   router.post('/rooms/:roomId/coach/memo', (req: Request, res: Response) => {
@@ -331,7 +281,15 @@ export function createPlatformApiRouter(params: {
     res.json({ ok: true });
   });
 
-  router.post('/admin/reload-config', (_req: Request, res: Response) => {
+  router.post('/admin/reload-config', (req: Request, res: Response) => {
+    const globalPin = configStore.getPlatformConfig().adminPin?.trim();
+    if (globalPin) {
+      const provided = extractAdminPin(req);
+      if (!provided || provided !== globalPin) {
+        rejectPin(res);
+        return;
+      }
+    }
     try {
       const reloaded = configStore.reload();
       res.json({ ok: true, platform: reloaded.platform, games: Object.keys(reloaded.games) });

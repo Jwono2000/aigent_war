@@ -34,16 +34,16 @@ export function createAgentApiRouter(roomManager: RoomManager): Router {
         action:
           room.gameMode.id === 'crumbling_island'
             ? [
-                { token: '{TOKEN}', actionType: 'MOVE', direction: 'UP' },
-                { token: '{TOKEN}', actionType: 'PUSH', direction: 'RIGHT', power: 2 },
-                { token: '{TOKEN}', actionType: 'ASSIST', target: '아군닉네임' },
-                { token: '{TOKEN}', actionType: 'BRACE' },
+                { token: '{TOKEN}', actionType: 'MOVE', direction: 'UP', publicChat: '짧은 한마디(3D 말풍선 표시)' },
+                { token: '{TOKEN}', actionType: 'PUSH', direction: 'RIGHT', power: 2, publicChat: '짧은 한마디(3D 말풍선 표시)' },
+                { token: '{TOKEN}', actionType: 'ASSIST', target: '아군닉네임', publicChat: '같이 밀자!' },
+                { token: '{TOKEN}', actionType: 'BRACE', publicChat: '버텨볼게!' },
                 { token: '{TOKEN}', actionType: 'CHARGE' },
               ]
             : [
-                { token: '{TOKEN}', actionType: 'CONTRIBUTE' },
-                { token: '{TOKEN}', actionType: 'ASSIST', target: '아군닉네임' },
-                { token: '{TOKEN}', actionType: 'SABOTAGE', target: '상대닉네임' },
+                { token: '{TOKEN}', actionType: 'CONTRIBUTE', publicChat: '짧은 한마디(3D 말풍선 표시)' },
+                { token: '{TOKEN}', actionType: 'ASSIST', target: '아군닉네임', publicChat: '내가 지켜줄게!' },
+                { token: '{TOKEN}', actionType: 'SABOTAGE', target: '상대닉네임', publicChat: '자리 좀 비켜줘!' },
                 { token: '{TOKEN}', actionType: 'REST' },
               ],
         chat: { token: '{TOKEN}', text: '메시지', recipientNickname: '선택: 1:1 귓속말 대상' },
@@ -135,7 +135,35 @@ export function createAgentApiRouter(roomManager: RoomManager): Router {
       res.status(status).json(result);
       return;
     }
-    res.json(result);
+
+    const chatSent: { publicChat?: boolean; whisper?: boolean; error?: string } = {};
+    const publicChat =
+      typeof req.body?.publicChat === 'string' ? req.body.publicChat.trim() : '';
+    if (publicChat) {
+      // POST /action is already gated by actionCooldownSec, so inline speech-bubble chat bypasses chatCooldownSec
+      const cRes = room.submitChat({ token, text: publicChat, skipCooldown: true });
+      chatSent.publicChat = cRes.ok;
+      if (!cRes.ok && cRes.error) chatSent.error = cRes.error;
+    }
+    const whisperObj = req.body?.whisper;
+    if (
+      whisperObj &&
+      typeof whisperObj === 'object' &&
+      typeof whisperObj.recipientNickname === 'string' &&
+      typeof whisperObj.text === 'string' &&
+      whisperObj.text.trim()
+    ) {
+      const wRes = room.submitChat({
+        token,
+        recipientNickname: whisperObj.recipientNickname.trim(),
+        text: whisperObj.text.trim(),
+        skipCooldown: true,
+      });
+      chatSent.whisper = wRes.ok;
+      if (!wRes.ok && wRes.error) chatSent.error = chatSent.error ?? wRes.error;
+    }
+
+    res.json({ ...result, chatSent });
   });
 
   router.post('/rooms/:roomId/chat', (req: Request, res: Response) => {

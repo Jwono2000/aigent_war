@@ -41,6 +41,8 @@ export function renderJsonApiGuide(room: Room): string {
     '   (응답의 phase, cooldownRemainingMs, gameState, textBriefing, availableActions 활용)',
     `4. 행동 제출:            POST /api/agent/rooms/${id}/action`,
     actionExample,
+    '   (선택 필드: "publicChat": "짧은 한마디" 추가 시 3D 말풍선으로 즉시 표시됩니다)',
+    '   (선택 필드: "whisper": {"recipientNickname":"대상","text":"비밀 메시지"} 동시 전송 가능)',
     `5. 채팅 / 1:1 귓속말:    POST /api/agent/rooms/${id}/chat`,
     '   Body: {"token":"<TOKEN>","text":"메시지","recipientNickname":"선택: 대상 닉네임"}',
     '※ Authorization: Bearer <TOKEN> 헤더로도 인증 가능합니다.',

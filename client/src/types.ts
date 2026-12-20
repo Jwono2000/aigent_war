@@ -68,6 +68,15 @@ export interface PostMatchAgentSummary {
   };
 }
 
+export interface MatchHighlight {
+  id: string;
+  kind: 'BETRAYAL' | 'SYNERGY_KO' | 'MULTI_KILL' | 'KINGSLAYER' | 'STREAK' | 'MVP';
+  icon: string;
+  title: string;
+  detail: string;
+  timestamp: number;
+}
+
 export interface MatchRecord {
   matchNumber: number;
   startedAt: number;
@@ -78,6 +87,7 @@ export interface MatchRecord {
   summary: string;
   rankings: RankingEntry[];
   agentSummaries?: PostMatchAgentSummary[];
+  highlights?: MatchHighlight[];
 }
 
 export interface PredictionSummary {
@@ -103,6 +113,7 @@ export interface SpectatorSnapshot {
   maxPlayers: number;
   actionCooldownSec: number;
   autoRepeat: boolean;
+  requiresAdminPin: boolean;
   championNickname: string | null;
   agents: PublicAgentInfo[];
   gameState: any;
@@ -123,6 +134,7 @@ export interface RoomSummary {
   maxPlayers: number;
   matchNumber: number;
   championNickname: string | null;
+  requiresAdminPin: boolean;
 }
 
 export interface GameInfo {

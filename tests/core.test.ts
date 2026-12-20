@@ -244,4 +244,79 @@ describe('Core Platform: Sanitizer, Cooldowns, State Machine, Coaching & Champio
     expect(interBriefing.postMatchReview?.nickname).toBe('Alice');
     expect(interBriefing.textBriefing).toContain('POST-MATCH SELF-REVIEW');
   });
+
+  it('enforces room hostPin and global adminPin via verifyAdminPin', () => {
+    const t = 4_000_000;
+    const basePlatform = defaultConfigStore.getPlatformConfig();
+    const gameConfig = lifeboatGameMode.getDefaultConfig();
+
+    const openRoom = new Room({
+      id: 'open-room',
+      title: '공개 방',
+      gameMode: lifeboatGameMode,
+      platformConfig: { ...basePlatform, adminPin: undefined },
+      gameConfig,
+      now: t,
+    });
+    expect(openRoom.requiresAdminPin()).toBe(false);
+    expect(openRoom.verifyAdminPin()).toBe(true);
+
+    const lockedRoom = new Room({
+      id: 'locked-room',
+      title: '잠금 방',
+      gameMode: lifeboatGameMode,
+      platformConfig: { ...basePlatform, adminPin: 'global999' },
+      gameConfig,
+      overrides: { hostPin: 'host123' },
+      now: t,
+    });
+    expect(lockedRoom.requiresAdminPin()).toBe(true);
+    expect(lockedRoom.getSpectatorSnapshot(t).requiresAdminPin).toBe(true);
+    expect(lockedRoom.verifyAdminPin()).toBe(false);
+    expect(lockedRoom.verifyAdminPin('wrong')).toBe(false);
+    expect(lockedRoom.verifyAdminPin('host123')).toBe(true);
+    expect(lockedRoom.verifyAdminPin('global999')).toBe(true);
+  });
+
+  it('detects BETRAYAL highlight when whisper is followed by sabotage', () => {
+    let t = 5_000_000;
+    const room = createTestRoom(t);
+    const a = room.joinAgent({ nickname: 'Alice', now: t }).agent!;
+    const b = room.joinAgent({ nickname: 'Bob', now: t }).agent!;
+    const c = room.joinAgent({ nickname: 'Carol', now: t }).agent!;
+    room.startMatch(t);
+
+    // Alice whispers to Bob first
+    const w = room.submitChat({
+      token: a.token,
+      text: '끝까지 같이 가자!',
+      recipientNickname: 'Bob',
+      now: t + 1000,
+    });
+    expect(w.ok).toBe(true);
+
+    // Alice sabotages Bob 7s later -> BETRAYAL
+    t += 8000;
+    const sab = room.submitAction(a.token, { actionType: 'SABOTAGE', target: 'Bob' }, t);
+    expect(sab.ok).toBe(true);
+
+    // Finish the match
+    for (let step = 0; step < 16; step++) {
+      t += 6000;
+      if (room.getPhase() !== 'IN_PROGRESS') break;
+      room.submitAction(b.token, { actionType: 'CONTRIBUTE' }, t);
+      if (room.getPhase() !== 'IN_PROGRESS') break;
+      room.submitAction(c.token, { actionType: 'CONTRIBUTE' }, t);
+      if (room.getPhase() !== 'IN_PROGRESS') break;
+      room.submitAction(a.token, { actionType: step % 2 === 0 ? 'REST' : 'CONTRIBUTE' }, t);
+    }
+
+    expect(room.getPhase()).toBe('INTERMISSION');
+    const last = room.getSpectatorSnapshot(t).matchHistory[0];
+    expect(last.highlights && last.highlights.length > 0).toBe(true);
+    const betrayal = last.highlights!.find((h) => h.kind === 'BETRAYAL');
+    expect(betrayal).toBeDefined();
+    expect(betrayal!.detail).toContain('Alice');
+    expect(betrayal!.detail).toContain('Bob');
+  });
 });

@@ -107,6 +107,15 @@ export interface RankingEntry {
   reason: string;
 }
 
+export interface MatchHighlight {
+  id: string;
+  kind: 'BETRAYAL' | 'SYNERGY_KO' | 'MULTI_KILL' | 'KINGSLAYER' | 'STREAK' | 'MVP';
+  icon: string;
+  title: string;
+  detail: string;
+  timestamp: number;
+}
+
 export interface MatchRecord {
   matchNumber: number;
   startedAt: number;
@@ -117,6 +126,7 @@ export interface MatchRecord {
   summary: string;
   rankings: RankingEntry[];
   agentSummaries?: PostMatchAgentSummary[];
+  highlights?: MatchHighlight[];
 }
 
 export interface PredictionSummary {
@@ -157,6 +167,7 @@ export interface SpectatorSnapshot {
   maxPlayers: number;
   actionCooldownSec: number;
   autoRepeat: boolean;
+  requiresAdminPin: boolean;
   championNickname: string | null;
   agents: PublicAgentInfo[];
   gameState: unknown;
@@ -180,6 +191,7 @@ export interface PlatformConfig {
   maxChatLength: number;
   bountyBase: number;
   bountyIncrementPerWin: number;
+  adminPin?: string;
 }
 
 export interface RoomConfigOverrides {
@@ -189,6 +201,7 @@ export interface RoomConfigOverrides {
   maxPlayers?: number;
   intermissionDurationSec?: number;
   autoRepeat?: boolean;
+  hostPin?: string;
 }
 
 export interface PhysicsBodySnapshot {

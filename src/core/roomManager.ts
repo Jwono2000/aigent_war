@@ -14,6 +14,7 @@ export interface RoomSummary {
   maxPlayers: number;
   matchNumber: number;
   championNickname: string | null;
+  requiresAdminPin: boolean;
 }
 
 export class RoomManager {
@@ -105,6 +106,7 @@ export class RoomManager {
         maxPlayers: snap.maxPlayers,
         matchNumber: snap.matchNumber,
         championNickname: snap.championNickname,
+        requiresAdminPin: snap.requiresAdminPin,
       };
     });
   }

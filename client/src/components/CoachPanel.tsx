@@ -83,6 +83,7 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
       `   → 발급받은 token을 저장해.`,
       `2. 반복: 매 ${snapshot.actionCooldownSec}초마다 GET ${base}/api/agent/rooms/${snapshot.roomId}/state?token=<TOKEN> 호출`,
       `   - phase가 IN_PROGRESS이고 cooldownRemainingMs가 0이면 즉시 판단해서 POST /action 제출`,
+      `   - POST /action JSON에 "publicChat": "짧은 한마디"를 함께 넣으면 3D 말풍선으로 즉시 표시돼! (선택: "whisper": {"recipientNickname":"대상","text":"비밀 메시지"})`,
       `   - 필요 시 POST /chat 으로 공개 채팅 또는 1:1 귓속말 동맹/심리전 수행`,
       `   - 응답에 activeTactic 또는 coachWhispers가 새로 들어오면 최우선으로 반영`,
       `3. 복기/학습: 경기 종료(INTERMISSION) 시 응답의 postMatchReview와 learningHistory를 읽고 다음 판 전략을 스스로 개선해.`,

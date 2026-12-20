@@ -5,6 +5,7 @@ import {
   ChatMessage,
   CoachTactic,
   GameEvent,
+  MatchHighlight,
   MatchRecord,
   PhysicsFrame,
   PlatformConfig,
@@ -42,6 +43,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
   private autoStartAt: number | null = null;
   private intermissionEndsAt: number | null = null;
   private autoRepeat: boolean;
+  private hostPin: string;
 
   private agents = new Map<string, AgentSession>();
   private tokenToAgentId = new Map<string, string>();
@@ -103,6 +105,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     this.phaseStartedAt = now;
     this.matchStartedAt = now;
     this.autoRepeat = params.overrides?.autoRepeat ?? false;
+    this.hostPin = params.overrides?.hostPin?.trim() || '';
     this.onUpdate = params.onUpdate;
     this.onPhysicsFrame = params.onPhysicsFrame;
     this.pushEvent('ROOM_CREATED', `방 생성 완료: ${this.title} (${this.gameMode.name})`, now);
@@ -137,6 +140,18 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
 
   public getPhase(): RoomPhase {
     return this.phase;
+  }
+
+  public requiresAdminPin(): boolean {
+    return Boolean(this.hostPin || this.platformConfig.adminPin?.trim());
+  }
+
+  public verifyAdminPin(pin?: string): boolean {
+    if (!this.requiresAdminPin()) return true;
+    const provided = (pin ?? '').trim();
+    if (!provided) return false;
+    const globalPin = this.platformConfig.adminPin?.trim() || '';
+    return (Boolean(this.hostPin) && provided === this.hostPin) || (Boolean(globalPin) && provided === globalPin);
   }
 
   public getAgents(): AgentSession[] {
@@ -502,6 +517,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     text: string;
     recipientNickname?: string;
     now?: number;
+    skipCooldown?: boolean;
   }): { ok: boolean; error?: string; message?: ChatMessage } {
     const now = params.now ?? Date.now();
     const agent = this.getAgentByToken(params.token);
@@ -512,7 +528,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     agent.lastSeenAt = now;
     agent.isAfk = false;
 
-    if (now < agent.nextChatAt) {
+    if (!params.skipCooldown && now < agent.nextChatAt) {
       const rem = ((agent.nextChatAt - now) / 1000).toFixed(1);
       return { ok: false, error: `채팅 쿨타임 중입니다 (${rem}초 남음).` };
     }
@@ -793,8 +809,12 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       : null;
 
     // Determine Champion (#1 rank)
+    const prevChampAgent = Array.from(this.agents.values()).find((a) => a.isChampion) ?? null;
+    const prevChamp = prevChampAgent?.nickname ?? null;
+    const prevChampBounty = prevChampAgent?.bounty ?? 0;
     const topRank = outcome.rankings[0];
     let championNickname: string | null = null;
+    let newChampStreak = 0;
     if (topRank) {
       championNickname = topRank.nickname;
       for (const agent of this.agents.values()) {
@@ -807,6 +827,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
             agent.winStreak = 1;
             agent.bounty = this.platformConfig.bountyBase;
           }
+          newChampStreak = agent.winStreak;
         } else {
           agent.isChampion = false;
           agent.winStreak = 0;
@@ -828,6 +849,16 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     };
 
     const agentSummaries = this.buildPostMatchSummaries(outcome.rankings, this.matchStartedAt, now);
+    const highlights = this.buildMatchHighlights({
+      rankings: outcome.rankings,
+      agentSummaries,
+      startedAt: this.matchStartedAt,
+      endedAt: now,
+      prevChamp,
+      prevChampBounty,
+      newChamp: championNickname,
+      newChampStreak,
+    });
     for (const s of agentSummaries) {
       const ag = this.agents.get(s.agentId);
       if (ag) {
@@ -847,6 +878,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       summary: outcome.summary,
       rankings: outcome.rankings,
       agentSummaries,
+      highlights,
     };
     this.matchHistory.unshift(record);
     if (this.matchHistory.length > 20) {
@@ -1103,6 +1135,177 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     });
   }
 
+  private buildMatchHighlights(params: {
+    rankings: MatchRecord['rankings'];
+    agentSummaries: PostMatchAgentSummary[];
+    startedAt: number;
+    endedAt: number;
+    prevChamp: string | null;
+    prevChampBounty: number;
+    newChamp: string | null;
+    newChampStreak: number;
+  }): MatchHighlight[] {
+    const {
+      rankings,
+      agentSummaries,
+      startedAt,
+      endedAt,
+      prevChamp,
+      prevChampBounty,
+      newChamp,
+      newChampStreak,
+    } = params;
+    const list: MatchHighlight[] = [];
+    const matchWhispers = this.chatMessages.filter(
+      (m) => m.kind === 'WHISPER' && m.timestamp >= startedAt && m.timestamp <= endedAt
+    );
+    const matchEvents = this.events.filter(
+      (e) => e.timestamp >= startedAt && e.timestamp <= endedAt
+    );
+
+    // 1) BETRAYAL: whisper or assist A -> B, followed by sabotage or elimination of B by A
+    const trustMoments = new Map<string, { actor: string; victim: string; kind: string; timestamp: number }>();
+    for (const m of matchWhispers) {
+      if (!m.recipientNickname) continue;
+      const key = `${m.senderNickname}=>${m.recipientNickname}`;
+      if (!trustMoments.has(key)) {
+        trustMoments.set(key, {
+          actor: m.senderNickname,
+          victim: m.recipientNickname,
+          kind: '귓속말',
+          timestamp: m.timestamp,
+        });
+      }
+    }
+    for (const e of matchEvents) {
+      if (e.type === 'LIFEBOAT_ASSIST' || e.type === 'ISLAND_ASSIST') {
+        const m = e.message.match(/(?:🤝\s*)?(.+?)이\(가\)\s+(.+?)(?:에게|을\(를\))/);
+        if (m) {
+          const actor = m[1].trim();
+          const victim = m[2].trim();
+          const key = `${actor}=>${victim}`;
+          if (!trustMoments.has(key)) {
+            trustMoments.set(key, { actor, victim, kind: '지원(ASSIST)', timestamp: e.timestamp });
+          }
+        }
+      }
+    }
+
+    let foundBetrayal = false;
+    for (const e of matchEvents) {
+      if (foundBetrayal) break;
+      if (e.type === 'LIFEBOAT_SABOTAGE') {
+        const m = e.message.match(/⚡\s*(.+?)이\(가\)\s+(.+?)에게\s+돌진\s+방해/);
+        if (m) {
+          const actor = m[1].trim();
+          const victim = m[2].trim();
+          const trust = trustMoments.get(`${actor}=>${victim}`);
+          if (trust && e.timestamp >= trust.timestamp) {
+            const elapsed = Math.max(1, Math.round((e.timestamp - trust.timestamp) / 1000));
+            list.push({
+              id: crypto.randomUUID(),
+              kind: 'BETRAYAL',
+              icon: '🗡️',
+              title: '전격 배신!',
+              detail: `${actor}이(가) ${victim}에게 ${trust.kind} 후 ${elapsed}초 만에 돌진 방해!`,
+              timestamp: e.timestamp,
+            });
+            foundBetrayal = true;
+          }
+        }
+      } else if (e.type === 'ISLAND_ELIMINATION') {
+        const m = e.message.match(/💀\s*(.+?)이\(가\)\s+(.+?)(?:\s+\+\s+.+?\(합력\))?의\s+PUSH에\s+밀려/);
+        if (m) {
+          const victim = m[1].trim();
+          const actor = m[2].trim();
+          const trust = trustMoments.get(`${actor}=>${victim}`);
+          if (trust && e.timestamp >= trust.timestamp) {
+            const elapsed = Math.max(1, Math.round((e.timestamp - trust.timestamp) / 1000));
+            list.push({
+              id: crypto.randomUUID(),
+              kind: 'BETRAYAL',
+              icon: '🗡️',
+              title: '전격 배신!',
+              detail: `${actor}이(가) ${victim}에게 ${trust.kind} 후 ${elapsed}초 만에 바다로 추락시킴!`,
+              timestamp: e.timestamp,
+            });
+            foundBetrayal = true;
+          }
+        }
+      }
+    }
+
+    // 2) SYNERGY_KO: cooperative push/elim or shield reduction
+    const synergyEvent = matchEvents.find(
+      (e) =>
+        (e.type === 'ISLAND_ELIMINATION' && e.message.includes('합력')) ||
+        (e.type === 'ISLAND_PUSH' && e.message.includes('합력')) ||
+        (e.type === 'LIFEBOAT_SABOTAGE' && e.message.includes('지원으로 피해 경감'))
+    );
+    if (synergyEvent) {
+      list.push({
+        id: crypto.randomUUID(),
+        kind: 'SYNERGY_KO',
+        icon: '🤝',
+        title: '환상의 협동 플레이',
+        detail: synergyEvent.message.replace(/^[🤝💥⚡💀\s]+/, ''),
+        timestamp: synergyEvent.timestamp,
+      });
+    }
+
+    // 3) MULTI_KILL: crumbling_island player with kills >= 2
+    const topKiller = agentSummaries
+      .filter((s) => (s.stats.kills ?? 0) >= 2)
+      .sort((a, b) => (b.stats.kills ?? 0) - (a.stats.kills ?? 0))[0];
+    if (topKiller) {
+      list.push({
+        id: crypto.randomUUID(),
+        kind: 'MULTI_KILL',
+        icon: '🔥',
+        title: `멀티 킬 (${topKiller.stats.kills}처치)`,
+        detail: `${topKiller.nickname}이(가) 이번 매치에서 ${topKiller.stats.kills}명을 바다로 밀어냈습니다!`,
+        timestamp: endedAt,
+      });
+    }
+
+    // 4) KINGSLAYER or STREAK
+    if (prevChamp && newChamp && prevChamp !== newChamp) {
+      list.push({
+        id: crypto.randomUUID(),
+        kind: 'KINGSLAYER',
+        icon: '👑',
+        title: '킹슬레이어 탄생!',
+        detail: `${newChamp}이(가) 전 챔피언 ${prevChamp}을(를) 꺾고 현상금 ${prevChampBounty}G를 쟁취했습니다!`,
+        timestamp: endedAt,
+      });
+    } else if (newChamp && newChampStreak >= 2) {
+      list.push({
+        id: crypto.randomUUID(),
+        kind: 'STREAK',
+        icon: '🏆',
+        title: `${newChampStreak}연승 질주!`,
+        detail: `챔피언 ${newChamp}이(가) 왕관을 지켜내며 ${newChampStreak}연승을 달성했습니다!`,
+        timestamp: endedAt,
+      });
+    }
+
+    // 5) Fallback MVP
+    if (list.length === 0 && rankings[0]) {
+      const top = rankings[0];
+      const topSummary = agentSummaries.find((s) => s.agentId === top.agentId);
+      list.push({
+        id: crypto.randomUUID(),
+        kind: 'MVP',
+        icon: '⭐',
+        title: `오늘의 MVP: ${top.nickname}`,
+        detail: topSummary?.oneLineSummary ?? `${top.nickname}이(가) 1위를 차지했습니다 (${top.reason}).`,
+        timestamp: endedAt,
+      });
+    }
+
+    return list.slice(0, 3);
+  }
+
   public getPredictionsSummary(): PredictionSummary {
     const counts: Record<string, number> = {};
     for (const a of this.agents.values()) {
@@ -1158,6 +1361,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       maxPlayers: this.gameConfig.maxPlayers,
       actionCooldownSec: this.gameConfig.actionCooldownSec,
       autoRepeat: this.autoRepeat,
+      requiresAdminPin: this.requiresAdminPin(),
       championNickname: champ,
       agents: agentsPublic,
       gameState:
