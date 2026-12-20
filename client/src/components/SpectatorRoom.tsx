@@ -20,8 +20,68 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
       ''
   );
   const [pinError, setPinError] = useState<string | null>(null);
+  const [myNickname, setMyNickname] = useState<string>(() => {
+    try {
+      return localStorage.getItem('aigent_war_my_nick') ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [coachKeysByNick, setCoachKeysByNick] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem('aigent_war_coach_keys');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
   const lastSyncClientMs = useRef<number>(Date.now());
   const physicsFrameRef = useRef<PhysicsFrame | null>(null);
+
+  const handleChangeMyNickname = (val: string) => {
+    setMyNickname(val);
+    try {
+      localStorage.setItem('aigent_war_my_nick', val);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleSetCoachKey = (slot: string, val: string) => {
+    setCoachKeysByNick((prev) => {
+      const next = { ...prev };
+      if (val) next[slot] = val;
+      else delete next[slot];
+      try {
+        localStorage.setItem('aigent_war_coach_keys', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const getSavedCoachKey = (nick: string): string => {
+    return coachKeysByNick[`${roomId}:${nick.trim().toLowerCase()}`] ?? '';
+  };
+
+  const isMyAgent = (nick: string): boolean => {
+    const lower = nick.trim().toLowerCase();
+    if (!lower) return false;
+    if (myNickname.trim().toLowerCase() === lower) return true;
+    if (Boolean(coachKeysByNick[`${roomId}:${lower}`])) return true;
+    try {
+      const rawReg = localStorage.getItem('aigent_war_my_agent_keys');
+      if (rawReg) {
+        const parsed = JSON.parse(rawReg);
+        if (parsed && typeof parsed[lower] === 'string' && parsed[lower]) return true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return false;
+  };
 
   useEffect(() => {
     setAdminPin(
@@ -368,6 +428,123 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
         <div className="card" style={{ marginBottom: 14, borderColor: '#f59e0b' }}>
           <h3>🏁 제 {lastMatch.matchNumber}경기 결과 &amp; 자동 복기: {lastMatch.summary}</h3>
 
+          {lastMatch.rankings
+            .filter((r) => isMyAgent(r.nickname))
+            .map((mine) => {
+              const sum = lastMatch.agentSummaries?.find((s) => s.agentId === mine.agentId);
+              const total = lastMatch.rankings.length;
+              const rankLabel =
+                mine.rank === 1
+                  ? '🥇 1위 우승!'
+                  : mine.rank === 2
+                  ? '🥈 2위'
+                  : mine.rank === 3
+                  ? '🥉 3위'
+                  : `#${mine.rank}위`;
+              const savedKey = getSavedCoachKey(mine.nickname);
+              return (
+                <div
+                  key={`mine-${mine.agentId}`}
+                  style={{
+                    marginBottom: 14,
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    background:
+                      mine.rank === 1
+                        ? 'linear-gradient(135deg, rgba(251, 191, 36, 0.22) 0%, rgba(16, 185, 129, 0.14) 100%)'
+                        : 'linear-gradient(135deg, rgba(56, 189, 248, 0.18) 0%, rgba(15, 23, 42, 0.8) 100%)',
+                    border:
+                      mine.rank === 1
+                        ? '2px solid #fbbf24'
+                        : '2px solid rgba(56, 189, 248, 0.75)',
+                    boxShadow:
+                      mine.rank === 1
+                        ? '0 0 24px rgba(251, 191, 36, 0.22)'
+                        : '0 0 18px rgba(56, 189, 248, 0.16)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: 22,
+                          fontWeight: 900,
+                          color: mine.rank === 1 ? '#fde047' : '#e0f2fe',
+                        }}
+                      >
+                        {rankLabel}
+                        <span style={{ fontSize: 13, fontWeight: 600, color: '#cbd5e1', marginLeft: 6 }}>
+                          / {total}명
+                        </span>
+                      </span>
+                      <span className="badge" style={{ background: 'rgba(56,189,248,0.22)', color: '#7dd3fc', borderColor: '#38bdf8' }}>
+                        ⭐ 내 에이전트
+                      </span>
+                      <strong style={{ fontSize: 17 }}>
+                        {mine.nickname}
+                        {mine.verified && (
+                          <span style={{ marginLeft: 4, color: '#38bdf8' }} title="인증된 등록 봇">
+                            ✓
+                          </span>
+                        )}
+                      </strong>
+                      <span className={`badge ${mine.survived ? 'green' : 'red'}`}>
+                        {mine.survived ? '✅ 생존' : '❌ 탈락'}
+                      </span>
+                    </div>
+
+                    {mine.newMmr !== undefined && (
+                      <div style={{ fontSize: 14, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        {mine.tier && (
+                          <span style={{ color: mine.tier.color }}>
+                            {mine.tier.icon} {mine.tier.label} {mine.newMmr}
+                          </span>
+                        )}
+                        {mine.mmrDelta !== undefined && (
+                          <span
+                            className={`badge ${mine.mmrDelta >= 0 ? 'green' : 'red'}`}
+                            style={{ fontSize: 12.5 }}
+                          >
+                            {mine.mmrDelta >= 0 ? `+${mine.mmrDelta}` : mine.mmrDelta} MMR
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {mine.personaTitle && (
+                    <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6 }}>{mine.personaTitle}</div>
+                  )}
+                  <div style={{ fontSize: 13, color: '#f1f5f9', marginTop: 6 }}>
+                    {sum ? sum.oneLineSummary : mine.reason}
+                  </div>
+                  {sum && (
+                    <div style={{ marginTop: 8, fontSize: 12.5, color: '#fde68a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <span>💡 다음 판 추천 전략: {sum.suggestedMemo}</span>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ padding: '5px 10px', fontSize: 11.5 }}
+                        onClick={async () => {
+                          await fetch(`/api/rooms/${snapshot.roomId}/coach/memo`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              nickname: mine.nickname,
+                              memo: sum.suggestedMemo,
+                              coachKey: savedKey || undefined,
+                            }),
+                          });
+                        }}
+                      >
+                        📝 다음 판 메모로 적용
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
           {lastMatch.highlights && lastMatch.highlights.length > 0 && (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: '#fde68a', marginBottom: 8 }}>
@@ -410,18 +587,48 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {lastMatch.rankings.map((r) => {
               const sum = lastMatch.agentSummaries?.find((s) => s.agentId === r.agentId);
+              const mine = isMyAgent(r.nickname);
+              const meta = snapshot.agents.find((a) => a.id === r.agentId || a.nickname === r.nickname);
+              const canApplyMemo = Boolean(getSavedCoachKey(r.nickname)) || Boolean(meta?.isBot);
+              const rankText =
+                r.rank === 1 ? '🥇 1위' : r.rank === 2 ? '🥈 2위' : r.rank === 3 ? '🥉 3위' : `#${r.rank}위`;
               return (
                 <div
                   key={r.agentId}
                   className={`player-tile ${r.survived ? 'in-seat' : 'eliminated'}`}
-                  style={{ minWidth: 230, flex: '1 1 230px' }}
+                  style={{
+                    minWidth: 230,
+                    flex: '1 1 230px',
+                    borderColor: mine
+                      ? '#38bdf8'
+                      : r.rank === 1
+                      ? '#fbbf24'
+                      : undefined,
+                    boxShadow: mine ? '0 0 0 1px rgba(56,189,248,0.45)' : undefined,
+                  }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <strong>
-                      #{r.rank} {r.nickname}
-                      {r.verified && (
-                        <span style={{ marginLeft: 4, color: '#38bdf8', fontSize: 12 }} title="인증된 등록 봇">
-                          ✓
+                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <span
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: 900,
+                          color: r.rank === 1 ? '#fde047' : r.rank <= 3 ? '#f8fafc' : '#94a3b8',
+                        }}
+                      >
+                        {rankText}
+                      </span>
+                      <span>
+                        {r.nickname}
+                        {r.verified && (
+                          <span style={{ marginLeft: 4, color: '#38bdf8', fontSize: 12 }} title="인증된 등록 봇">
+                            ✓
+                          </span>
+                        )}
+                      </span>
+                      {mine && (
+                        <span className="badge" style={{ fontSize: 10, color: '#7dd3fc', borderColor: '#38bdf8' }}>
+                          ⭐ 내 봇
                         </span>
                       )}
                     </strong>
@@ -449,22 +656,29 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
                   {sum && (
                     <div style={{ marginTop: 6, fontSize: 11.5, color: '#fde68a', lineHeight: 1.35 }}>
                       💡 {sum.suggestedMemo}
-                      <div style={{ marginTop: 5 }}>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          style={{ padding: '3px 8px', fontSize: 11 }}
-                          onClick={async () => {
-                            await fetch(`/api/rooms/${snapshot.roomId}/coach/memo`, {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ nickname: r.nickname, memo: sum.suggestedMemo }),
-                            });
-                          }}
-                        >
-                          📝 다음 판 메모로 적용
-                        </button>
-                      </div>
+                      {canApplyMemo && (
+                        <div style={{ marginTop: 5 }}>
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            style={{ padding: '3px 8px', fontSize: 11 }}
+                            onClick={async () => {
+                              const savedKey = getSavedCoachKey(r.nickname);
+                              await fetch(`/api/rooms/${snapshot.roomId}/coach/memo`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  nickname: r.nickname,
+                                  memo: sum.suggestedMemo,
+                                  coachKey: savedKey || undefined,
+                                }),
+                              });
+                            }}
+                          >
+                            📝 다음 판 메모로 적용
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -481,7 +695,13 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
         </div>
 
         <div className="right-stack">
-          <CoachPanel snapshot={liveSnapshot} />
+          <CoachPanel
+            snapshot={liveSnapshot}
+            myNickname={myNickname}
+            onChangeMyNickname={handleChangeMyNickname}
+            coachKeysByNick={coachKeysByNick}
+            onSetCoachKey={handleSetCoachKey}
+          />
           <PredictionPanel snapshot={liveSnapshot} />
         </div>
       </div>

@@ -104,6 +104,27 @@ export class RoomManager {
     return this.rooms.get(roomId);
   }
 
+  public findExternalAgentRoom(
+    nickname: string,
+    excludeRoomId?: string
+  ): { roomId: string; title: string; phase: string } | undefined {
+    const lower = nickname.trim().toLowerCase();
+    if (!lower) return undefined;
+    for (const room of this.rooms.values()) {
+      if (excludeRoomId && room.id === excludeRoomId) continue;
+      for (const agent of room.getAgents()) {
+        if (!agent.isBot && agent.nickname.toLowerCase() === lower) {
+          return {
+            roomId: room.id,
+            title: room.title,
+            phase: room.getPhase(),
+          };
+        }
+      }
+    }
+    return undefined;
+  }
+
   public listRooms(): RoomSummary[] {
     return Array.from(this.rooms.values()).map((r) => {
       const snap = r.getSpectatorSnapshot();

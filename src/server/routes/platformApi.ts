@@ -316,6 +316,23 @@ export function createPlatformApiRouter(params: {
     res.json(result);
   });
 
+  router.post('/rooms/:roomId/coach/leave', (req: Request, res: Response) => {
+    const room = roomManager.getRoom(String(req.params.roomId));
+    if (!room) {
+      res.status(404).json({ ok: false, error: 'Room not found' });
+      return;
+    }
+    const nickname = String(req.body?.nickname ?? '');
+    const coachKey = typeof req.body?.coachKey === 'string' ? req.body.coachKey : undefined;
+
+    const result = room.leaveAgentByCoach({ nickname, coachKey });
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    res.json({ ok: true, nickname: result.nickname, snapshot: room.getSpectatorSnapshot() });
+  });
+
   router.post('/rooms/:roomId/vote', (req: Request, res: Response) => {
     const room = roomManager.getRoom(String(req.params.roomId));
     if (!room) {

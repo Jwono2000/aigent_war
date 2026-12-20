@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { defaultConfigStore } from '../src/core/configLoader';
 import { Room } from '../src/core/room';
+import { RoomManager } from '../src/core/roomManager';
 import { formatTrustedAgentBriefing, sanitizeUntrustedText } from '../src/core/sanitizer';
+import { registerAllGames } from '../src/games';
 import { lifeboatGameMode } from '../src/games/lifeboat';
 
 function createTestRoom(now = 1_000_000) {
@@ -318,5 +320,67 @@ describe('Core Platform: Sanitizer, Cooldowns, State Machine, Coaching & Champio
     expect(betrayal).toBeDefined();
     expect(betrayal!.detail).toContain('Alice');
     expect(betrayal!.detail).toContain('Bob');
+  });
+
+  it('requires valid coachKey for external agent coaching and supports leaveAgentByToken', () => {
+    const t = 6_000_000;
+    const room = createTestRoom(t);
+    const ext = room.joinAgent({ nickname: 'ExternalOne', isBot: false, now: t }).agent!;
+    room.joinAgent({ nickname: 'BotA', isBot: true, now: t });
+    room.joinAgent({ nickname: 'BotB', isBot: true, now: t });
+
+    // Memo update on external agent without/wrong coachKey must fail
+    expect(room.setStrategyMemo({ nickname: 'ExternalOne', memo: 'hack', now: t }).ok).toBe(false);
+    expect(
+      room.setStrategyMemo({ nickname: 'ExternalOne', memo: 'hack', coachKey: 'wrong', now: t }).ok
+    ).toBe(false);
+    expect(
+      room.setStrategyMemo({
+        nickname: 'ExternalOne',
+        memo: 'ok',
+        coachKey: ext.coachKey,
+        now: t,
+      }).ok
+    ).toBe(true);
+
+    // Built-in bot remains coachable without coachKey
+    expect(room.setStrategyMemo({ nickname: 'BotA', memo: 'test bot memo', now: t }).ok).toBe(true);
+
+    // Start match: leave must fail, whisper without/wrong coachKey must fail
+    room.startMatch(t);
+    expect(room.leaveAgentByToken(ext.token, t).ok).toBe(false);
+    expect(room.sendCoachWhisper({ nickname: 'ExternalOne', text: 'hack', now: t }).ok).toBe(false);
+    expect(
+      room.sendCoachWhisper({ nickname: 'ExternalOne', text: 'hack', coachKey: 'wrong', now: t }).ok
+    ).toBe(false);
+    expect(
+      room.sendCoachWhisper({
+        nickname: 'ExternalOne',
+        text: 'valid hint',
+        coachKey: ext.coachKey,
+        now: t,
+      }).ok
+    ).toBe(true);
+
+    // Stop match -> RECRUITING -> leaveAgentByToken succeeds
+    room.stopMatch(t);
+    const left = room.leaveAgentByToken(ext.token, t);
+    expect(left.ok).toBe(true);
+    expect(left.nickname).toBe('ExternalOne');
+    expect(room.getAgentByNickname('ExternalOne')).toBeUndefined();
+  });
+
+  it('detects external agents already present in another room while ignoring bots', () => {
+    registerAllGames();
+    const rm = new RoomManager();
+    const r1 = rm.createRoom({ roomId: 'r1', gameModeId: 'lifeboat' }).room!;
+    const r2 = rm.createRoom({ roomId: 'r2', gameModeId: 'lifeboat' }).room!;
+
+    r1.joinAgent({ nickname: 'SoloHero', isBot: false });
+    r1.joinAgent({ nickname: 'PracticeBot', isBot: true });
+
+    expect(rm.findExternalAgentRoom('SoloHero', r2.id)?.roomId).toBe('r1');
+    expect(rm.findExternalAgentRoom('solohero', r1.id)).toBeUndefined();
+    expect(rm.findExternalAgentRoom('PracticeBot', r2.id)).toBeUndefined();
   });
 });

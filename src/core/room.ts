@@ -326,6 +326,43 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     return true;
   }
 
+  public leaveAgentByToken(
+    token: string,
+    now = Date.now()
+  ): { ok: boolean; error?: string; nickname?: string } {
+    const agent = this.getAgentByToken(token);
+    if (!agent) {
+      return { ok: false, error: '유효하지 않은 에이전트 토큰입니다.' };
+    }
+    if (this.phase === 'IN_PROGRESS') {
+      return {
+        ok: false,
+        error: '경기 진행 중에는 퇴장할 수 없습니다. 경기 종료 후(INTERMISSION/RECRUITING) 퇴장하세요.',
+      };
+    }
+    this.leaveAgent(agent.id, now);
+    return { ok: true, nickname: agent.nickname };
+  }
+
+  public leaveAgentByCoach(params: {
+    nickname: string;
+    coachKey?: string;
+    now?: number;
+  }): { ok: boolean; error?: string; nickname?: string } {
+    const agent = this.getAgentByNickname(params.nickname);
+    if (!agent) {
+      return { ok: false, error: `에이전트를 찾을 수 없습니다: ${params.nickname}` };
+    }
+    if (!agent.isBot && (!params.coachKey || params.coachKey.trim() !== agent.coachKey)) {
+      return { ok: false, error: '코치 키가 일치하지 않습니다.' };
+    }
+    if (this.phase === 'IN_PROGRESS') {
+      return { ok: false, error: '경기 진행 중에는 퇴장시킬 수 없습니다.' };
+    }
+    this.leaveAgent(agent.id, params.now ?? Date.now());
+    return { ok: true, nickname: agent.nickname };
+  }
+
   public startMatch(now = Date.now()): { ok: boolean; error?: string } {
     if (this.phase === 'IN_PROGRESS') {
       return { ok: false, error: '이미 경기가 진행 중입니다.' };
@@ -625,11 +662,21 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     const existingPending = this.pendingCoach.get(cleanNick.toLowerCase());
     const existingAgent = this.getAgentByNickname(cleanNick);
 
-    if (existingAgent && existingAgent.coachKey !== params.coachKey && params.coachKey) {
-      return { ok: false, error: '코치 키가 일치하지 않습니다.' };
-    }
-    if (existingPending && params.coachKey && existingPending.coachKey !== params.coachKey) {
-      return { ok: false, error: '코치 키가 일치하지 않습니다.' };
+    const providedKey = params.coachKey?.trim();
+    if (existingAgent && !existingAgent.isBot) {
+      if (!providedKey || providedKey !== existingAgent.coachKey) {
+        return {
+          ok: false,
+          error: '본인 에이전트의 코치 키가 필요합니다 (타인의 에이전트는 수정할 수 없습니다).',
+        };
+      }
+    } else if (existingPending && (!existingAgent || !existingAgent.isBot)) {
+      if (!providedKey || providedKey !== existingPending.coachKey) {
+        return {
+          ok: false,
+          error: '이미 등록된 작전 메모입니다. 코치 키가 일치해야 수정할 수 있습니다.',
+        };
+      }
     }
 
     const coachKey =
@@ -658,7 +705,15 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       return { ok: false, error: `에이전트를 찾을 수 없습니다: ${params.nickname}` };
     }
 
-    if (params.coachKey && params.coachKey !== agent.coachKey) {
+    const providedKey = params.coachKey?.trim();
+    if (!agent.isBot) {
+      if (!providedKey || providedKey !== agent.coachKey) {
+        return {
+          ok: false,
+          error: '본인 에이전트의 코치 키가 필요합니다 (타인의 에이전트에는 코칭할 수 없습니다).',
+        };
+      }
+    } else if (providedKey && providedKey !== agent.coachKey) {
       return { ok: false, error: '코치 키가 일치하지 않습니다.' };
     }
 

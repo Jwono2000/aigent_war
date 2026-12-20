@@ -41,6 +41,7 @@ export function createAgentApiRouter(
         state: `/api/agent/rooms/${room.id}/state?token={TOKEN}`,
         action: `/api/agent/rooms/${room.id}/action`,
         chat: `/api/agent/rooms/${room.id}/chat`,
+        leave: `/api/agent/rooms/${room.id}/leave`,
       },
       examples: {
         join: {
@@ -48,6 +49,7 @@ export function createAgentApiRouter(
           strategyMemo: '선택: 1~3줄 전략 메모',
           agentKey: '선택: 등록된 닉네임 인증 키 (POST /api/agents/register 발급)',
         },
+        leave: { token: '{TOKEN}' },
         action:
           room.gameMode.id === 'crumbling_island'
             ? [
@@ -80,6 +82,17 @@ export function createAgentApiRouter(
     const strategyMemo =
       typeof req.body?.strategyMemo === 'string' ? req.body.strategyMemo : undefined;
     const agentKey = extractAgentKey(req);
+
+    const otherRoom = roomManager.findExternalAgentRoom(nickname, room.id);
+    if (otherRoom) {
+      res.status(409).json({
+        ok: false,
+        error: `이미 다른 방("${otherRoom.title}", ${otherRoom.roomId})에 참가 중입니다. 먼저 해당 방에서 퇴장(POST /api/agent/rooms/${otherRoom.roomId}/leave)한 뒤 입장하세요.`,
+        activeRoomId: otherRoom.roomId,
+        activeRoomTitle: otherRoom.title,
+      });
+      return;
+    }
 
     const verify = leaderboardStore
       ? leaderboardStore.verifyAgentJoin(nickname, agentKey)
@@ -216,6 +229,26 @@ export function createAgentApiRouter(
       return;
     }
     res.json(result);
+  });
+
+  router.post('/rooms/:roomId/leave', (req: Request, res: Response) => {
+    const room = roomManager.getRoom(String(req.params.roomId));
+    if (!room) {
+      res.status(404).json({ ok: false, error: 'Room not found' });
+      return;
+    }
+    const token = extractToken(req);
+    const result = room.leaveAgentByToken(token);
+    if (!result.ok) {
+      const status = result.error?.includes('토큰') ? 401 : 400;
+      res.status(status).json(result);
+      return;
+    }
+    res.json({
+      ok: true,
+      nickname: result.nickname,
+      message: `${result.nickname}이(가) 방에서 퇴장했습니다.`,
+    });
   });
 
   return router;

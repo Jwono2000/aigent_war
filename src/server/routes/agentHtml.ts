@@ -28,7 +28,8 @@ export function createAgentHtmlRouter(
       return;
     }
     const err = typeof req.query.err === 'string' ? req.query.err : undefined;
-    res.type('text/html; charset=utf-8').send(renderRulesAndJoinPage(room, err));
+    const msg = typeof req.query.msg === 'string' ? req.query.msg : undefined;
+    res.type('text/html; charset=utf-8').send(renderRulesAndJoinPage(room, err, msg));
   });
 
   router.post('/rooms/:roomId/join', (req: Request, res: Response) => {
@@ -41,6 +42,20 @@ export function createAgentHtmlRouter(
     const strategyMemo =
       typeof req.body?.strategyMemo === 'string' ? req.body.strategyMemo : undefined;
     const agentKey = typeof req.body?.agentKey === 'string' ? req.body.agentKey.trim() : undefined;
+
+    const otherRoom = roomManager.findExternalAgentRoom(nickname, room.id);
+    if (otherRoom) {
+      res
+        .status(409)
+        .type('text/html; charset=utf-8')
+        .send(
+          renderRulesAndJoinPage(
+            room,
+            `이미 다른 방("${otherRoom.title}", ${otherRoom.roomId})에 참가 중입니다. 먼저 해당 방에서 퇴장한 뒤 입장하세요.`
+          )
+        );
+      return;
+    }
 
     const verify = leaderboardStore
       ? leaderboardStore.verifyAgentJoin(nickname, agentKey)
@@ -180,6 +195,29 @@ export function createAgentHtmlRouter(
     res.redirect(
       303,
       `/agent/rooms/${roomIdEnc}/play?token=${tokenEnc}&msg=${encodeURIComponent(msgText)}`
+    );
+  });
+
+  router.post('/rooms/:roomId/leave', (req: Request, res: Response) => {
+    const room = roomManager.getRoom(String(req.params.roomId));
+    if (!room) {
+      res.status(404).send('Room not found');
+      return;
+    }
+    const token = extractToken(req);
+    const result = room.leaveAgentByToken(token);
+    const roomIdEnc = encodeURIComponent(room.id);
+    if (!result.ok) {
+      const tokenEnc = encodeURIComponent(token);
+      res.redirect(
+        303,
+        `/agent/rooms/${roomIdEnc}/play?token=${tokenEnc}&err=${encodeURIComponent(result.error ?? '퇴장 실패')}`
+      );
+      return;
+    }
+    res.redirect(
+      303,
+      `/agent/rooms/${roomIdEnc}/rules?msg=${encodeURIComponent('방에서 퇴장했습니다.')}`
     );
   });
 

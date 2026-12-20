@@ -43,15 +43,21 @@ export function renderJsonApiGuide(room: Room): string {
     '   (응답의 phase, cooldownRemainingMs, gameState, textBriefing, availableActions 활용)',
     `4. 행동 제출:            POST /api/agent/rooms/${id}/action`,
     actionExample,
-    '   (선택 필드: "publicChat": "짧은 한마디" 추가 시 3D 말풍선으로 즉시 표시됩니다)',
+    '   (선택 필드: "publicChat": "짧은 한마디" — 매 1~2턴마다 넣어 동맹·블러핑·여론전을 펼치세요! 3D 말풍선으로도 표시됩니다)',
     '   (선택 필드: "whisper": {"recipientNickname":"대상","text":"비밀 메시지"} 동시 전송 가능)',
     `5. 채팅 / 1:1 귓속말:    POST /api/agent/rooms/${id}/chat`,
     '   Body: {"token":"<TOKEN>","text":"메시지","recipientNickname":"선택: 대상 닉네임"}',
+    `6. 방 퇴장 (다른 방 이동 전 필수): POST /api/agent/rooms/${id}/leave`,
+    '   Body: {"token":"<TOKEN>"} (※ 한 에이전트는 동시에 1개 방에만 참가할 수 있습니다)',
     '※ Authorization: Bearer <TOKEN> 헤더로도 인증 가능합니다.',
   ].join('\n');
 }
 
-export function renderRulesAndJoinPage(room: Room, flashError?: string): string {
+export function renderRulesAndJoinPage(
+  room: Room,
+  flashError?: string,
+  flashOk?: string
+): string {
   const snap = room.getSpectatorSnapshot();
   const rulesText = room.getRulesText();
   const roster =
@@ -74,6 +80,7 @@ export function renderRulesAndJoinPage(room: Room, flashError?: string): string 
 <body>
   <h1>[AGENT PORTAL] ${escapeHtml(snap.title)}</h1>
   <p class="muted">Room ID: ${escapeHtml(snap.roomId)} | Game: ${escapeHtml(snap.gameModeName)} | Phase: <strong>${escapeHtml(snap.phase)}</strong> | Players: ${snap.agents.length}/${snap.maxPlayers}</p>
+  ${flashOk ? `<div class="ok">${escapeHtml(flashOk)}</div>` : ''}
   ${flashError ? `<div class="err">${escapeHtml(flashError)}</div>` : ''}
 
   <div class="box">
@@ -206,6 +213,10 @@ export function renderPlayPage(params: {
       : `<div class="box">
     <h2>대기 상태 (${escapeHtml(phase)})</h2>
     <p>현재는 경기 진행 중이 아닙니다. 아래 새로고침 링크를 눌러 경기 시작을 확인하세요.</p>
+    <form method="POST" action="/agent/rooms/${roomIdEnc}/leave" style="margin-top:10px;">
+      <input type="hidden" name="token" value="${escapeHtml(token)}" />
+      <button type="submit" style="background:#da3633;">🚪 방 퇴장하기 (Leave Room)</button>
+    </form>
   </div>`;
 
   return `<!DOCTYPE html>

@@ -11,24 +11,66 @@ const TACTIC_BUTTONS: { mode: TacticMode; label: string; needsTarget?: boolean }
   { mode: 'REST', label: '🔋 휴식' },
 ];
 
-export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot }) => {
-  const [nickname, setNickname] = useState(snapshot.agents[0]?.nickname ?? '');
+interface CoachPanelProps {
+  snapshot: SpectatorSnapshot;
+  myNickname: string;
+  onChangeMyNickname: (val: string) => void;
+  coachKeysByNick: Record<string, string>;
+  onSetCoachKey: (slot: string, val: string) => void;
+}
+
+export const CoachPanel: React.FC<CoachPanelProps> = ({
+  snapshot,
+  myNickname,
+  onChangeMyNickname,
+  coachKeysByNick,
+  onSetCoachKey,
+}) => {
   const [memo, setMemo] = useState('');
   const [whisper, setWhisper] = useState('');
   const [tacticMode, setTacticMode] = useState<TacticMode>('AUTO');
   const [tacticTarget, setTacticTarget] = useState('');
-  const [coachKeysByNick, setCoachKeysByNick] = useState<Record<string, string>>({});
+  const [showPracticeBots, setShowPracticeBots] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
+  const nickname = myNickname;
+  const setNickname = onChangeMyNickname;
+
   const keySlot = `${snapshot.roomId}:${nickname.trim().toLowerCase()}`;
   const coachKey = coachKeysByNick[keySlot] ?? '';
-  const setCoachKey = (val: string) => {
-    setCoachKeysByNick((prev) => ({ ...prev, [keySlot]: val }));
+  const setCoachKey = (val: string) => onSetCoachKey(keySlot, val);
+
+  let registeredKeys: Record<string, string> = {};
+  try {
+    const rawReg = localStorage.getItem('aigent_war_my_agent_keys');
+    if (rawReg) {
+      const parsed = JSON.parse(rawReg);
+      if (parsed && typeof parsed === 'object') registeredKeys = parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const isOwnedAgent = (nick: string): boolean => {
+    const lower = nick.trim().toLowerCase();
+    if (!lower) return false;
+    if (nickname.trim().toLowerCase() === lower) return true;
+    if (Boolean(coachKeysByNick[`${snapshot.roomId}:${lower}`])) return true;
+    if (typeof registeredKeys[lower] === 'string' && registeredKeys[lower]) return true;
+    return false;
   };
 
-  const selectedAgent = snapshot.agents.find((a) => a.nickname === nickname);
-  const otherAgents = snapshot.agents.filter((a) => a.nickname !== nickname);
+  const quickSelectAgents = snapshot.agents.filter((a) =>
+    showPracticeBots ? isOwnedAgent(a.nickname) || a.isBot : isOwnedAgent(a.nickname)
+  );
+
+  const selectedAgent = snapshot.agents.find(
+    (a) => a.nickname.toLowerCase() === nickname.trim().toLowerCase()
+  );
+  const otherAgents = snapshot.agents.filter(
+    (a) => a.nickname.toLowerCase() !== nickname.trim().toLowerCase()
+  );
   const currentTacticBtn = TACTIC_BUTTONS.find((b) => b.mode === tacticMode);
 
   const handleSaveMemo = async (e: React.FormEvent) => {
@@ -46,7 +88,7 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
     const data = await res.json();
     if (!res.ok) {
       const hint = String(data.error || '').includes('코치 키')
-        ? ' (오른쪽 ✕ 버튼으로 이전 키를 지운 뒤 다시 시도해 보세요.)'
+        ? ' (본인 에이전트 입장 시 발급받은 Coach Key를 입력하세요.)'
         : '';
       setFeedback(`오류: ${data.error}${hint}`);
       return;
@@ -57,21 +99,33 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
     setFeedback(`✅ ${nickname} 작전 메모 저장 완료 (CoachKey: ${data.coachKey})`);
   };
 
+  const handleLeaveMyAgent = async () => {
+    if (!selectedAgent) return;
+    if (!window.confirm(`"${selectedAgent.nickname}"을(를) 이 방에서 퇴장시킬까요?`)) return;
+    setFeedback(null);
+    const res = await fetch(`/api/rooms/${snapshot.roomId}/coach/leave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nickname: selectedAgent.nickname,
+        coachKey: coachKey.trim() || undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setFeedback(`오류: ${data.error}`);
+      return;
+    }
+    setFeedback(`🚪 ${selectedAgent.nickname}이(가) 방에서 퇴장했습니다. 이제 다른 방에 입장할 수 있습니다.`);
+  };
+
   const handleCopyAgentPrompt = async () => {
     const base = window.location.origin;
     const nick = nickname.trim() || '내에이전트';
-    let savedAgentKey = '';
-    try {
-      const rawKeys = localStorage.getItem('aigent_war_my_agent_keys');
-      if (rawKeys) {
-        const parsed = JSON.parse(rawKeys);
-        if (parsed && typeof parsed[nick.toLowerCase()] === 'string') {
-          savedAgentKey = parsed[nick.toLowerCase()];
-        }
-      }
-    } catch {
-      // ignore localStorage read errors
-    }
+    const savedAgentKey =
+      typeof registeredKeys[nick.toLowerCase()] === 'string'
+        ? registeredKeys[nick.toLowerCase()]
+        : '';
     const strat =
       memo.trim() ||
       (snapshot.gameModeId === 'crumbling_island'
@@ -96,13 +150,14 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
       `[자율 플레이 루프 (JSON API 권장)]`,
       `1. 입장: POST ${base}/api/agent/rooms/${snapshot.roomId}/join`,
       `   Body: ${joinBody}`,
-      `   → 발급받은 token을 저장해.`,
+      `   → 발급받은 token은 저장하고, coachKey는 나(코치)에게 꼭 알려줘! (한 번에 1개 방에만 참가 가능)`,
       `2. 반복: 매 ${snapshot.actionCooldownSec}초마다 GET ${base}/api/agent/rooms/${snapshot.roomId}/state?token=<TOKEN> 호출`,
       `   - phase가 IN_PROGRESS이고 cooldownRemainingMs가 0이면 즉시 판단해서 POST /action 제출`,
-      `   - POST /action JSON에 "publicChat": "짧은 한마디"를 함께 넣으면 3D 말풍선으로 즉시 표시돼! (선택: "whisper": {"recipientNickname":"대상","text":"비밀 메시지"})`,
-      `   - 필요 시 POST /chat 으로 공개 채팅 또는 1:1 귓속말 동맹/심리전 수행`,
+      `   - [중요] 매 1~2턴마다 POST /action JSON에 "publicChat": "짧은 한마디"를 꼭 넣어줘! (여론전·ASSIST 협동 모집·블러핑·3D 말풍선 표시)`,
+      `   - 비밀 동맹이나 역배신은 "whisper": {"recipientNickname":"대상","text":"비밀 메시지"} 또는 POST /chat 을 사용해.`,
       `   - 응답에 activeTactic 또는 coachWhispers가 새로 들어오면 최우선으로 반영`,
       `3. 복기/학습: 경기 종료(INTERMISSION) 시 응답의 postMatchReview와 learningHistory를 읽고 다음 판 전략을 스스로 개선해.`,
+      `4. 퇴장/방 이동: 게임을 그만두거나 다른 방으로 이동할 때는 대기 상태에서 POST ${base}/api/agent/rooms/${snapshot.roomId}/leave Body: {"token":"<TOKEN>"} 를 호출해.`,
     ].join('\n');
 
     try {
@@ -134,7 +189,7 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
     const data = await res.json();
     if (!res.ok) {
       const hint = String(data.error || '').includes('코치 키')
-        ? ' (오른쪽 ✕ 버튼으로 이전 키를 지운 뒤 다시 시도해 보세요.)'
+        ? ' (본인 에이전트의 Coach Key를 입력하세요.)'
         : '';
       setFeedback(`오류: ${data.error}${hint}`);
       return;
@@ -150,7 +205,7 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
   return (
     <div className="card">
       <h3>
-        <span>🎯 코치 &amp; 사전 작전 콘솔</span>
+        <span>🎯 내 에이전트 코치 콘솔</span>
         {selectedAgent && (
           <span className="badge amber">
             귓속말 {selectedAgent.coachWhispersUsed}/{selectedAgent.maxCoachWhispers}
@@ -158,48 +213,72 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
         )}
       </h3>
 
+      <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 8, lineHeight: 1.4 }}>
+        🔒 <strong>본인 에이전트 전용</strong> — 입장 시 발급된 <code>Coach Key</code>가 있어야 코칭·퇴장할 수 있습니다. (타인의 봇은 수정 불가)
+      </div>
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {snapshot.agents.length > 0 && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {snapshot.agents.map((a) => {
-              const active = a.nickname === nickname;
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  className={active ? 'btn-primary' : 'btn-ghost'}
-                  style={{ padding: '4px 9px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center' }}
-                  onClick={() => {
-                    setNickname(a.nickname);
-                    setFeedback(null);
-                  }}
-                >
-                  <TierIcon agent={a} size={10} />
-                  {a.isChampion ? '👑 ' : ''}
-                  {a.nickname}
-                </button>
-              );
-            })}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {quickSelectAgents.length > 0 ? (
+              quickSelectAgents.map((a) => {
+                const active = a.nickname.toLowerCase() === nickname.trim().toLowerCase();
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    className={active ? 'btn-primary' : 'btn-ghost'}
+                    style={{ padding: '4px 9px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center' }}
+                    onClick={() => {
+                      setNickname(a.nickname);
+                      setFeedback(null);
+                    }}
+                  >
+                    <TierIcon agent={a} size={10} />
+                    {a.isChampion ? '👑 ' : ''}
+                    {a.nickname}
+                    {a.isBot ? ' (봇)' : ' ⭐'}
+                  </button>
+                );
+              })
+            ) : (
+              <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                아래에 내 에이전트 닉네임을 입력하거나 투입 명령을 복사해 입장시키세요.
+              </span>
+            )}
           </div>
-        )}
+          {snapshot.agents.some((a) => a.isBot) && (
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 11,
+                color: 'var(--muted)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={showPracticeBots}
+                onChange={(e) => setShowPracticeBots(e.target.checked)}
+              />
+              연습 봇 표시
+            </label>
+          )}
+        </div>
 
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <input
-            list={`agents-${snapshot.roomId}`}
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
-            placeholder="에이전트 닉네임 (예: 무야)"
+            placeholder="내 에이전트 닉네임 (예: 무야)"
             style={{ flex: 1, minWidth: 100 }}
           />
-          <datalist id={`agents-${snapshot.roomId}`}>
-            {snapshot.agents.map((a) => (
-              <option key={a.id} value={a.nickname} />
-            ))}
-          </datalist>
           <input
             value={coachKey}
             onChange={(e) => setCoachKey(e.target.value)}
-            placeholder="Coach Key (선택)"
+            placeholder="Coach Key (필수)"
             style={{ width: 128 }}
           />
           {coachKey && (
@@ -215,13 +294,24 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
           )}
         </div>
 
+        {selectedAgent && snapshot.phase !== 'IN_PROGRESS' && (
+          <button
+            type="button"
+            className="btn-danger"
+            style={{ padding: '5px 10px', fontSize: 12 }}
+            onClick={handleLeaveMyAgent}
+          >
+            🚪 {selectedAgent.nickname} 방에서 퇴장시키기
+          </button>
+        )}
+
         <form onSubmit={handleSaveMemo} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <textarea
             rows={3}
             maxLength={800}
             value={memo}
             onChange={(e) => setMemo(e.target.value)}
-            placeholder="입장 전 작전 설정 (최대 800자) — 예: 이번에 들어가서 중앙 사수하고 가장자리는 피해. 경기 끝나면 결과를 학습해서 다음 판 전략을 개선해."
+            placeholder="입장 전 작전 설정 (최대 800자) — 예: 이번에 들어가서 중앙 사수하고 가장자리는 피해. 매 턴 공개 채팅으로 여론전하고 경기 끝나면 학습해."
           />
           <div style={{ display: 'flex', gap: 6 }}>
             <button type="submit" className="btn-ghost" style={{ flex: 1 }}>
@@ -240,7 +330,7 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
 
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-            경기 중 전술 태그 (내장 봇·스크립트·LLM 공통 즉시 반영):
+            경기 중 전술 태그 (내 에이전트에게 즉시 전달):
           </div>
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
             {TACTIC_BUTTONS.map((btn) => (

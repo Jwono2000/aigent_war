@@ -273,6 +273,40 @@ async function runE2E() {
     });
     assert.strictEqual(realJoin.status, 201);
     assert.strictEqual(realJoin.data.verified, true);
+    const heroToken = realJoin.data.token as string;
+
+    // Strict coachKey: coaching external agent without coachKey should fail (400)
+    const unauthMemo = await jsonReq(baseUrl, `/api/rooms/${authRoomId}/coach/memo`, 'POST', {
+      nickname: 'VerifiedHero',
+      memo: 'unauthorized overwrite',
+    });
+    assert.strictEqual(unauthMemo.status, 400, 'Overwriting external agent memo without coachKey should fail');
+
+    // Single-room policy: joining another room while active in authRoomId returns 409
+    const secondRoomRes = await jsonReq(baseUrl, '/api/rooms', 'POST', {
+      gameModeId: 'crumbling_island',
+      title: 'Second Room Check',
+    });
+    assert.strictEqual(secondRoomRes.status, 201);
+    const secondRoomId = secondRoomRes.data.room.roomId as string;
+
+    const multiJoin = await jsonReq(baseUrl, `/api/agent/rooms/${secondRoomId}/join`, 'POST', {
+      nickname: 'VerifiedHero',
+      agentKey: heroKey,
+    });
+    assert.strictEqual(multiJoin.status, 409, 'Joining second room while already in another should return 409');
+
+    // Leave first room, then join second room successfully
+    const leaveRes = await jsonReq(baseUrl, `/api/agent/rooms/${authRoomId}/leave`, 'POST', {
+      token: heroToken,
+    });
+    assert.strictEqual(leaveRes.status, 200, 'Leaving waiting room should return 200');
+
+    const moveJoin = await jsonReq(baseUrl, `/api/agent/rooms/${secondRoomId}/join`, 'POST', {
+      nickname: 'VerifiedHero',
+      agentKey: heroKey,
+    });
+    assert.strictEqual(moveJoin.status, 201, 'Joining second room after leaving first should succeed');
 
     const lbRes = await jsonReq(baseUrl, '/api/leaderboard?includeBots=true');
     assert.strictEqual(lbRes.status, 200);
