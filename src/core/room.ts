@@ -12,10 +12,13 @@ import {
   PostMatchAgentSummary,
   PredictionSummary,
   PublicAgentInfo,
+  PublicAgentProfile,
+  RankingEntry,
   RoomConfigOverrides,
   RoomPhase,
   SpectatorSnapshot,
   TacticMode,
+  TierInfo,
 } from './types';
 import { ActionResult, ActionSubmission, BaseGameConfig, GameMode } from './gameMode';
 import {
@@ -23,6 +26,23 @@ import {
   sanitizeNickname,
   sanitizeUntrustedText,
 } from './sanitizer';
+
+export type MatchFinishedPayload = {
+  roomId: string;
+  gameModeId: string;
+  matchNumber: number;
+  summary: string;
+  championNickname: string | null;
+  rankings: RankingEntry[];
+  agentSummaries: PostMatchAgentSummary[];
+  highlights: MatchHighlight[];
+  participants: { id: string; nickname: string; isBot: boolean; verified?: boolean }[];
+  endedAt: number;
+};
+
+export type MatchFinishedCallback = (
+  payload: MatchFinishedPayload
+) => Map<string, { mmrDelta: number; newMmr: number; tier: TierInfo; personaTitle: string }> | void;
 
 interface PendingCoachEntry {
   coachKey: string;
@@ -65,6 +85,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
   private lastPhysicsBroadcastAt = 0;
   private onUpdate?: (snapshot: SpectatorSnapshot) => void;
   private onPhysicsFrame?: (frame: PhysicsFrame) => void;
+  private onMatchFinished?: MatchFinishedCallback;
 
   constructor(params: {
     id: string;
@@ -76,6 +97,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     now?: number;
     onUpdate?: (snapshot: SpectatorSnapshot) => void;
     onPhysicsFrame?: (frame: PhysicsFrame) => void;
+    onMatchFinished?: MatchFinishedCallback;
   }) {
     const now = params.now ?? Date.now();
     this.id = params.id;
@@ -108,6 +130,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     this.hostPin = params.overrides?.hostPin?.trim() || '';
     this.onUpdate = params.onUpdate;
     this.onPhysicsFrame = params.onPhysicsFrame;
+    this.onMatchFinished = params.onMatchFinished;
     this.pushEvent('ROOM_CREATED', `방 생성 완료: ${this.title} (${this.gameMode.name})`, now);
   }
 
@@ -117,6 +140,10 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
 
   public setOnPhysicsFrame(cb: (frame: PhysicsFrame) => void): void {
     this.onPhysicsFrame = cb;
+  }
+
+  public setOnMatchFinished(cb: MatchFinishedCallback): void {
+    this.onMatchFinished = cb;
   }
 
   private emitUpdate(now = Date.now()): void {
@@ -190,6 +217,8 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     strategyMemo?: string;
     isBot?: boolean;
     botPersonality?: string;
+    verified?: boolean;
+    profile?: PublicAgentProfile;
     now?: number;
   }): {
     ok: boolean;
@@ -233,6 +262,10 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       coachKey,
       isBot: Boolean(params.isBot),
       botPersonality: params.botPersonality,
+      verified: Boolean(params.verified),
+      mmr: params.profile?.mmr,
+      tier: params.profile?.tier,
+      personaTitle: params.profile?.personaTitle,
       connectedAt: now,
       lastSeenAt: now,
       nextActionAt: now,
@@ -859,6 +892,43 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       newChamp: championNickname,
       newChampStreak,
     });
+
+    const lbUpdates = this.onMatchFinished?.({
+      roomId: this.id,
+      gameModeId: this.gameMode.id,
+      matchNumber: this.matchNumber,
+      summary: outcome.summary,
+      championNickname,
+      rankings: outcome.rankings,
+      agentSummaries,
+      highlights,
+      participants: Array.from(this.agents.values()).map((ag) => ({
+        id: ag.id,
+        nickname: ag.nickname,
+        isBot: ag.isBot,
+        verified: ag.verified,
+      })),
+      endedAt: now,
+    });
+
+    const finalRankings: RankingEntry[] = outcome.rankings.map((r) => {
+      const ag = this.agents.get(r.agentId);
+      const upd = lbUpdates?.get(r.agentId);
+      if (upd && ag) {
+        ag.mmr = upd.newMmr;
+        ag.tier = upd.tier;
+        ag.personaTitle = upd.personaTitle;
+      }
+      return {
+        ...r,
+        mmrDelta: upd?.mmrDelta,
+        newMmr: upd?.newMmr,
+        tier: upd?.tier,
+        personaTitle: upd?.personaTitle,
+        verified: ag?.verified,
+      };
+    });
+
     for (const s of agentSummaries) {
       const ag = this.agents.get(s.agentId);
       if (ag) {
@@ -876,7 +946,7 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       winners: outcome.winners,
       championNickname,
       summary: outcome.summary,
-      rankings: outcome.rankings,
+      rankings: finalRankings,
       agentSummaries,
       highlights,
     };
@@ -1342,6 +1412,10 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
       winStreak: a.winStreak,
       bounty: a.bounty,
       isChampion: a.isChampion,
+      verified: a.verified,
+      mmr: a.mmr,
+      tier: a.tier,
+      personaTitle: a.personaTitle,
     }));
 
     const champ = agentsPublic.find((a) => a.isChampion)?.nickname ?? null;

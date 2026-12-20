@@ -1,10 +1,57 @@
 export type RoomPhase = 'RECRUITING' | 'IN_PROGRESS' | 'INTERMISSION';
 
+export interface TierInfo {
+  id: 'UNRANKED' | 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM' | 'DIAMOND' | 'GRANDMASTER';
+  label: string;
+  icon: string;
+  color: string;
+}
+
+export interface PublicAgentProfile {
+  nickname: string;
+  ownerLabel: string;
+  isRegistered: boolean;
+  isBot: boolean;
+  mmr: number;
+  peakMmr: number;
+  tier: TierInfo;
+  personaTitle: string;
+  matchesPlayed: number;
+  wins: number;
+  winRate: number;
+  survivedCount: number;
+  totalKills: number;
+  totalContributed: number;
+  totalSabotages: number;
+  totalWhispers: number;
+  betrayals: number;
+  kingslayers: number;
+  bestStreak: number;
+  currentStreak: number;
+  updatedAt: number;
+}
+
+export interface StoredMatchLog {
+  id: string;
+  roomId: string;
+  gameModeId: string;
+  matchNumber: number;
+  summary: string;
+  championNickname: string | null;
+  highlights: MatchHighlight[];
+  rankings: RankingEntry[];
+  endedAt: number;
+}
+
 export interface PublicAgentInfo {
   id: string;
   nickname: string;
   isBot: boolean;
   botPersonality?: string;
+  verified?: boolean;
+  mmr?: number;
+  tier?: TierInfo;
+  personaTitle?: string;
   isAfk: boolean;
   cooldownRemainingMs: number;
   strategyMemoSet: boolean;
@@ -40,6 +87,11 @@ export interface RankingEntry {
   survived: boolean;
   score: number;
   reason: string;
+  mmrDelta?: number;
+  newMmr?: number;
+  tier?: TierInfo;
+  personaTitle?: string;
+  verified?: boolean;
 }
 
 export type TacticMode = 'AUTO' | 'DEFEND' | 'TARGET' | 'ASSIST' | 'CONTRIBUTE' | 'REST';

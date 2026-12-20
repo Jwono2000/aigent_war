@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { ConfigStore, defaultConfigStore } from './configLoader';
 import { BaseGameConfig, gameModeRegistry, GameModeRegistry } from './gameMode';
+import { LeaderboardStore } from './leaderboardStore';
 import { Room } from './room';
 import { PhysicsFrame, RoomConfigOverrides, SpectatorSnapshot } from './types';
 
@@ -21,6 +22,7 @@ export class RoomManager {
   private rooms = new Map<string, Room<any, any>>();
   private registry: GameModeRegistry;
   private configStore: ConfigStore;
+  private leaderboardStore?: LeaderboardStore;
   private tickTimer: NodeJS.Timeout | null = null;
   private physicsTimer: NodeJS.Timeout | null = null;
   private lastPhysicsTickAt = 0;
@@ -30,11 +32,17 @@ export class RoomManager {
   constructor(params?: {
     registry?: GameModeRegistry;
     configStore?: ConfigStore;
+    leaderboardStore?: LeaderboardStore;
     onRoomUpdate?: (roomId: string, snapshot: SpectatorSnapshot) => void;
   }) {
     this.registry = params?.registry ?? gameModeRegistry;
     this.configStore = params?.configStore ?? defaultConfigStore;
+    this.leaderboardStore = params?.leaderboardStore;
     this.onRoomUpdate = params?.onRoomUpdate;
+  }
+
+  public getLeaderboardStore(): LeaderboardStore | undefined {
+    return this.leaderboardStore;
   }
 
   public setOnRoomUpdate(cb: (roomId: string, snapshot: SpectatorSnapshot) => void): void {
@@ -83,6 +91,9 @@ export class RoomManager {
       now: params.now,
       onUpdate: this.onRoomUpdate ? (snap) => this.onRoomUpdate!(id, snap) : undefined,
       onPhysicsFrame: this.onPhysicsFrame ? (frame) => this.onPhysicsFrame!(id, frame) : undefined,
+      onMatchFinished: this.leaderboardStore
+        ? (payload) => this.leaderboardStore!.recordMatch(payload)
+        : undefined,
     });
 
     this.rooms.set(id, room);

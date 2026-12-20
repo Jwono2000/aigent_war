@@ -1,4 +1,5 @@
 import { Request, Response, Router } from 'express';
+import { LeaderboardStore } from '../../core/leaderboardStore';
 import { RoomManager } from '../../core/roomManager';
 import { renderJsonApiGuide, renderPlayPage, renderRulesAndJoinPage } from '../templates/agentPages';
 
@@ -10,7 +11,10 @@ export function extractToken(req: Request): string {
   return (b || q || bearer).trim();
 }
 
-export function createAgentHtmlRouter(roomManager: RoomManager): Router {
+export function createAgentHtmlRouter(
+  roomManager: RoomManager,
+  leaderboardStore?: LeaderboardStore
+): Router {
   const router = Router();
 
   router.get('/rooms/:roomId/rules', (req: Request, res: Response) => {
@@ -36,8 +40,25 @@ export function createAgentHtmlRouter(roomManager: RoomManager): Router {
     const nickname = String(req.body?.nickname ?? '').trim();
     const strategyMemo =
       typeof req.body?.strategyMemo === 'string' ? req.body.strategyMemo : undefined;
+    const agentKey = typeof req.body?.agentKey === 'string' ? req.body.agentKey.trim() : undefined;
 
-    const result = room.joinAgent({ nickname, strategyMemo });
+    const verify = leaderboardStore
+      ? leaderboardStore.verifyAgentJoin(nickname, agentKey)
+      : { ok: true, verified: false, profile: undefined, error: undefined };
+    if (!verify.ok) {
+      res
+        .status(403)
+        .type('text/html; charset=utf-8')
+        .send(renderRulesAndJoinPage(room, verify.error ?? '인증 실패'));
+      return;
+    }
+
+    const result = room.joinAgent({
+      nickname,
+      strategyMemo,
+      verified: verify.verified,
+      profile: verify.profile,
+    });
     if (!result.ok || !result.agent) {
       res
         .status(400)

@@ -412,7 +412,33 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
                   className={`player-tile ${r.survived ? 'in-seat' : 'eliminated'}`}
                   style={{ minWidth: 230, flex: '1 1 230px' }}
                 >
-                  <strong>#{r.rank} {r.nickname}</strong>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <strong>
+                      #{r.rank} {r.nickname}
+                      {r.verified && (
+                        <span style={{ marginLeft: 4, color: '#38bdf8', fontSize: 12 }} title="인증된 등록 봇">
+                          ✓
+                        </span>
+                      )}
+                    </strong>
+                    {r.newMmr !== undefined && (
+                      <span style={{ fontSize: 11.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {r.tier && (
+                          <span style={{ color: r.tier.color }}>
+                            {r.tier.icon} {r.newMmr}
+                          </span>
+                        )}
+                        {r.mmrDelta !== undefined && (
+                          <span style={{ color: r.mmrDelta >= 0 ? '#4ade80' : '#f87171' }}>
+                            ({r.mmrDelta >= 0 ? `+${r.mmrDelta}` : r.mmrDelta} MMR)
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  {r.personaTitle && (
+                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{r.personaTitle}</div>
+                  )}
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
                     {sum ? sum.oneLineSummary : r.reason}
                   </div>

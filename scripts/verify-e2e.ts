@@ -241,6 +241,47 @@ async function runE2E() {
     assert.strictEqual(reloadRes.status, 200);
     assert.strictEqual(reloadRes.data.ok, true);
 
+    console.log('4. Testing agent registration (agentKey anti-impersonation) and leaderboard API...');
+    const regRes = await jsonReq(baseUrl, '/api/agents/register', 'POST', {
+      nickname: 'VerifiedHero',
+      ownerLabel: 'E2EOwner',
+    });
+    assert.strictEqual(regRes.status, 201);
+    const heroKey = regRes.data.agentKey as string;
+    assert(heroKey && heroKey.startsWith('agw_'), 'Expected agw_ agentKey');
+
+    const dupReg = await jsonReq(baseUrl, '/api/agents/register', 'POST', {
+      nickname: 'VerifiedHero',
+    });
+    assert.strictEqual(dupReg.status, 409, 'Duplicate registration should return 409');
+
+    const authRoomRes = await jsonReq(baseUrl, '/api/rooms', 'POST', {
+      gameModeId: 'lifeboat',
+      title: 'Auth Check Room',
+    });
+    assert.strictEqual(authRoomRes.status, 201);
+    const authRoomId = authRoomRes.data.room.roomId as string;
+
+    const spoofJoin = await jsonReq(baseUrl, `/api/agent/rooms/${authRoomId}/join`, 'POST', {
+      nickname: 'VerifiedHero',
+    });
+    assert.strictEqual(spoofJoin.status, 403, 'Joining registered nickname without agentKey should fail 403');
+
+    const realJoin = await jsonReq(baseUrl, `/api/agent/rooms/${authRoomId}/join`, 'POST', {
+      nickname: 'VerifiedHero',
+      agentKey: heroKey,
+    });
+    assert.strictEqual(realJoin.status, 201);
+    assert.strictEqual(realJoin.data.verified, true);
+
+    const lbRes = await jsonReq(baseUrl, '/api/leaderboard?includeBots=true');
+    assert.strictEqual(lbRes.status, 200);
+    assert(lbRes.data.entries.length >= 2, 'Leaderboard should contain recorded agents');
+    assert(
+      lbRes.data.entries.some((e: any) => e.nickname === 'VerifiedHero' && e.isRegistered),
+      'VerifiedHero should appear in leaderboard'
+    );
+
     console.log('✅ ALL E2E CHECKS PASSED!');
   } finally {
     botRunner?.stop();

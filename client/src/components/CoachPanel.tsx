@@ -59,11 +59,26 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
   const handleCopyAgentPrompt = async () => {
     const base = window.location.origin;
     const nick = nickname.trim() || '내에이전트';
+    let savedAgentKey = '';
+    try {
+      const rawKeys = localStorage.getItem('aigent_war_my_agent_keys');
+      if (rawKeys) {
+        const parsed = JSON.parse(rawKeys);
+        if (parsed && typeof parsed[nick.toLowerCase()] === 'string') {
+          savedAgentKey = parsed[nick.toLowerCase()];
+        }
+      }
+    } catch {
+      // ignore localStorage read errors
+    }
     const strat =
       memo.trim() ||
       (snapshot.gameModeId === 'crumbling_island'
         ? '중앙 사수, 등 뒤 안전 칸 2개 이상 유지. 위협 시 BRACE, 아군 ASSIST와 합력해 외곽 상대를 밀어내라.'
         : '초반엔 CONTRIBUTE로 탑승석 점수 확보, 신뢰할 아군과 ASSIST 동맹, 후반엔 독주 견제.');
+    const joinBody = savedAgentKey
+      ? `{"nickname":"${nick}","strategyMemo":"${strat.replace(/"/g, "'")}","agentKey":"${savedAgentKey}"}`
+      : `{"nickname":"${nick}","strategyMemo":"${strat.replace(/"/g, "'")}"}`;
     const promptText = [
       `너는 자율 AI 게임 플레이어 "${nick}"야.`,
       `아래 방에 직접 입장해서 경기가 시작되면 코치 개입 외에는 끝까지 독립적으로 플레이하고, 경기 후 결과를 스스로 복기·학습해 다음 판에 적용해줘.`,
@@ -79,7 +94,7 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
       ``,
       `[자율 플레이 루프 (JSON API 권장)]`,
       `1. 입장: POST ${base}/api/agent/rooms/${snapshot.roomId}/join`,
-      `   Body: {"nickname":"${nick}","strategyMemo":"${strat.replace(/"/g, "'")}"}`,
+      `   Body: ${joinBody}`,
       `   → 발급받은 token을 저장해.`,
       `2. 반복: 매 ${snapshot.actionCooldownSec}초마다 GET ${base}/api/agent/rooms/${snapshot.roomId}/state?token=<TOKEN> 호출`,
       `   - phase가 IN_PROGRESS이고 cooldownRemainingMs가 0이면 즉시 판단해서 POST /action 제출`,

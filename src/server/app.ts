@@ -3,6 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { ConfigStore, defaultConfigStore } from '../core/configLoader';
+import { LeaderboardStore } from '../core/leaderboardStore';
 import { RoomManager } from '../core/roomManager';
 import { registerAllGames } from '../games';
 import { createAgentApiRouter } from './routes/agentApi';
@@ -15,17 +16,20 @@ export interface AppContext {
   server: http.Server;
   roomManager: RoomManager;
   configStore: ConfigStore;
+  leaderboardStore: LeaderboardStore;
   wsHub: WsHub;
 }
 
 export function createServerApp(options?: {
   configStore?: ConfigStore;
+  leaderboardStore?: LeaderboardStore;
   botControllerFactory?: (roomManager: RoomManager) => BotController;
   publicDir?: string;
 }): AppContext {
   registerAllGames();
   const configStore = options?.configStore ?? defaultConfigStore;
-  const roomManager = new RoomManager({ configStore });
+  const leaderboardStore = options?.leaderboardStore ?? new LeaderboardStore();
+  const roomManager = new RoomManager({ configStore, leaderboardStore });
   const botController = options?.botControllerFactory
     ? options.botControllerFactory(roomManager)
     : undefined;
@@ -34,7 +38,7 @@ export function createServerApp(options?: {
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-admin-pin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-admin-pin, x-agent-key');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -47,13 +51,14 @@ export function createServerApp(options?: {
   const server = http.createServer(app);
   const wsHub = new WsHub(server, roomManager);
 
-  app.use('/agent', createAgentHtmlRouter(roomManager));
-  app.use('/api/agent', createAgentApiRouter(roomManager));
+  app.use('/agent', createAgentHtmlRouter(roomManager, leaderboardStore));
+  app.use('/api/agent', createAgentApiRouter(roomManager, leaderboardStore));
   app.use(
     '/api',
     createPlatformApiRouter({
       roomManager,
       configStore,
+      leaderboardStore,
       botController,
       onRoomClosed: (roomId) => wsHub.notifyRoomClosed(roomId),
     })
@@ -75,5 +80,5 @@ export function createServerApp(options?: {
     wsHub.broadcastPhysicsFrame(roomId, frame);
   });
 
-  return { app, server, roomManager, configStore, wsHub };
+  return { app, server, roomManager, configStore, leaderboardStore, wsHub };
 }

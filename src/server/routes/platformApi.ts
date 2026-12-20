@@ -1,6 +1,7 @@
 import { Request, Response, Router } from 'express';
 import { ConfigStore } from '../../core/configLoader';
 import { gameModeRegistry } from '../../core/gameMode';
+import { LeaderboardStore } from '../../core/leaderboardStore';
 import { RoomManager } from '../../core/roomManager';
 
 export interface BotController {
@@ -21,10 +22,11 @@ function extractAdminPin(req: Request): string | undefined {
 export function createPlatformApiRouter(params: {
   roomManager: RoomManager;
   configStore: ConfigStore;
+  leaderboardStore?: LeaderboardStore;
   botController?: BotController;
   onRoomClosed?: (roomId: string) => void;
 }): Router {
-  const { roomManager, configStore, botController, onRoomClosed } = params;
+  const { roomManager, configStore, leaderboardStore, botController, onRoomClosed } = params;
   const router = Router();
 
   const rejectPin = (res: Response): void => {
@@ -36,7 +38,72 @@ export function createPlatformApiRouter(params: {
   };
 
   router.get('/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, timestamp: Date.now() });
+    res.json({
+      ok: true,
+      timestamp: Date.now(),
+      storage: leaderboardStore?.getStorageInfo() ?? { mode: 'memory', connected: false },
+    });
+  });
+
+  router.get('/leaderboard', (req: Request, res: Response) => {
+    if (!leaderboardStore) {
+      res.json({
+        ok: true,
+        storage: { mode: 'memory', connected: false },
+        entries: [],
+        recentMatches: [],
+      });
+      return;
+    }
+    const includeBots = req.query.includeBots === 'true';
+    const rawLimit = Number(req.query.limit ?? 30);
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 30;
+    res.json({
+      ok: true,
+      storage: leaderboardStore.getStorageInfo(),
+      entries: leaderboardStore.getLeaderboard({ includeBots, limit }),
+      recentMatches: leaderboardStore.getRecentMatches(20),
+    });
+  });
+
+  router.post('/agents/register', async (req: Request, res: Response) => {
+    if (!leaderboardStore) {
+      res.status(501).json({ ok: false, error: 'Leaderboard store not configured' });
+      return;
+    }
+    const nickname = String(req.body?.nickname ?? '');
+    const ownerLabel =
+      typeof req.body?.ownerLabel === 'string' ? req.body.ownerLabel : undefined;
+
+    const result = await leaderboardStore.registerAgent({ nickname, ownerLabel });
+    if (!result.ok) {
+      res.status(result.conflict ? 409 : 400).json({ ok: false, error: result.error });
+      return;
+    }
+    res.status(201).json({
+      ok: true,
+      agentKey: result.agentKey,
+      profile: result.profile,
+    });
+  });
+
+  router.get('/agents/:nickname', (req: Request, res: Response) => {
+    if (!leaderboardStore) {
+      res.status(501).json({ ok: false, error: 'Leaderboard store not configured' });
+      return;
+    }
+    const nickname = String(req.params.nickname);
+    const profile = leaderboardStore.getProfile(nickname);
+    if (!profile) {
+      res.status(404).json({ ok: false, error: '등록되거나 전적이 있는 에이전트를 찾을 수 없습니다.' });
+      return;
+    }
+    const lower = profile.nickname.toLowerCase();
+    const recentMatches = leaderboardStore
+      .getRecentMatches(50)
+      .filter((m) => m.rankings.some((r) => r.nickname.toLowerCase() === lower))
+      .slice(0, 10);
+    res.json({ ok: true, profile, recentMatches });
   });
 
   router.get('/games', (_req: Request, res: Response) => {

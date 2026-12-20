@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { GameInfo, RoomSummary } from '../types';
+import { LeaderboardPanel } from './LeaderboardPanel';
 
 export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ onOpenRoom }) => {
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -236,6 +237,8 @@ export const LobbyView: React.FC<{ onOpenRoom: (roomId: string) => void }> = ({ 
           </form>
         </div>
       )}
+
+      <LeaderboardPanel />
     </div>
   );
 };

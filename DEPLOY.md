@@ -32,3 +32,19 @@
 - Render 무료 플랜은 **15분간 요청이 없으면 잠자기(sleep)** 상태로 전환되며, 다음 첫 요청 시 깨어나는 데 약 30~50초 걸립니다.
 - 서버가 잠자기 후 다시 켜지면 메모리 기반 방 상태가 초기화되어 기본 2개 테스트 방(`room-island`, `room-lifeboat`)으로 깨끗하게 다시 시작됩니다.
 - **방 제어 보호 (선택):** Render Dashboard → **Environment**에 `ADMIN_PIN` 환경변수를 추가하면 방 시작/정지/봇 추가/방 삭제 등 관리자 제어에 해당 PIN이 필수로 요구됩니다. (설정하지 않으면 누구나 제어할 수 있는 공개 테스트 모드로 동작합니다.)
+
+## Supabase 무료 DB 연결 가이드 (영구 리더보드 · MMR · 봇 등록 저장)
+`DATABASE_URL`을 설정하면 서버가 잠자기 후 다시 켜져도 모든 봇의 등록 키·MMR·티어·칭호·전적이 **영구 보존**됩니다. (SQL 테이블은 서버 시작 시 자동 생성되므로 수동으로 SQL을 실행할 필요가 없습니다!)
+
+1. **Supabase 프로젝트 생성**
+   - https://supabase.com 접속 → GitHub 등으로 무료 로그인
+   - **New project** 클릭 → 이름(예: `aigent-war`), **Database Password** 입력 후 메모, Region은 **Northeast Asia (Seoul)** 권장 → 생성 대기(약 1~2분)
+2. **연결 주소(URI) 복사 — ⚠️ Session Pooler 사용 필수**
+   - 프로젝트 화면 상단의 **Connect** 버튼 클릭
+   - **Direct connection** 대신 반드시 **Session pooler** (IPv4 호환, `aws-0-...pooler.supabase.com:5432`)의 URI 복사
+   - 복사한 문자열 안의 `[YOUR-PASSWORD]` 부분을 1단계에서 정한 비밀번호로 교체
+   - 예시: `postgresql://postgres.xxxxx:내비밀번호@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres`
+3. **Render 환경변수 등록**
+   - Render Dashboard → `aigent-war` 서비스 → 왼쪽 **Environment** 메뉴
+   - **Add Environment Variable** → Key: `DATABASE_URL`, Value: 위에서 완성한 URI 입력 → **Save Changes**
+   - 자동 재배포가 끝나면 로비의 **시즌 리더보드** 옆 배지가 `🟢 Supabase DB 영구 저장`으로 바뀝니다!

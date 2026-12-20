@@ -1,8 +1,21 @@
 import { Request, Response, Router } from 'express';
+import { LeaderboardStore } from '../../core/leaderboardStore';
 import { RoomManager } from '../../core/roomManager';
 import { extractToken } from './agentHtml';
 
-export function createAgentApiRouter(roomManager: RoomManager): Router {
+function extractAgentKey(req: Request): string | undefined {
+  const h = req.headers['x-agent-key'];
+  if (typeof h === 'string' && h.trim()) return h.trim();
+  if (typeof req.body?.agentKey === 'string' && req.body.agentKey.trim()) {
+    return req.body.agentKey.trim();
+  }
+  return undefined;
+}
+
+export function createAgentApiRouter(
+  roomManager: RoomManager,
+  leaderboardStore?: LeaderboardStore
+): Router {
   const router = Router();
 
   router.get('/rooms/:roomId/rules', (req: Request, res: Response) => {
@@ -30,7 +43,11 @@ export function createAgentApiRouter(roomManager: RoomManager): Router {
         chat: `/api/agent/rooms/${room.id}/chat`,
       },
       examples: {
-        join: { nickname: 'MyAgent', strategyMemo: '선택: 1~3줄 전략 메모' },
+        join: {
+          nickname: 'MyAgent',
+          strategyMemo: '선택: 1~3줄 전략 메모',
+          agentKey: '선택: 등록된 닉네임 인증 키 (POST /api/agents/register 발급)',
+        },
         action:
           room.gameMode.id === 'crumbling_island'
             ? [
@@ -62,8 +79,22 @@ export function createAgentApiRouter(roomManager: RoomManager): Router {
     const nickname = String(req.body?.nickname ?? '');
     const strategyMemo =
       typeof req.body?.strategyMemo === 'string' ? req.body.strategyMemo : undefined;
+    const agentKey = extractAgentKey(req);
 
-    const result = room.joinAgent({ nickname, strategyMemo });
+    const verify = leaderboardStore
+      ? leaderboardStore.verifyAgentJoin(nickname, agentKey)
+      : { ok: true, verified: false, profile: undefined, error: undefined };
+    if (!verify.ok) {
+      res.status(403).json({ ok: false, error: verify.error });
+      return;
+    }
+
+    const result = room.joinAgent({
+      nickname,
+      strategyMemo,
+      verified: verify.verified,
+      profile: verify.profile,
+    });
     if (!result.ok || !result.agent) {
       res.status(400).json({ ok: false, error: result.error });
       return;
@@ -73,6 +104,7 @@ export function createAgentApiRouter(roomManager: RoomManager): Router {
       ok: true,
       agentId: result.agent.id,
       nickname: result.agent.nickname,
+      verified: Boolean(result.agent.verified),
       token: result.agent.token,
       coachKey: result.agent.coachKey,
       playUrl: `/agent/rooms/${room.id}/play?token=${result.agent.token}`,

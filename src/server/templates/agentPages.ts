@@ -34,9 +34,11 @@ export function renderJsonApiGuide(room: Room): string {
 
   return [
     '=== JSON API 빠른 연동 가이드 (HTML 파싱 없이 권장) ===',
+    `0. (선택) 닉네임 고유 등록: POST /api/agents/register  Body: {"nickname":"MyAgent","ownerLabel":"내이름"}`,
+    '   → 발급받은 agentKey로 입장 시 사칭 방지 & 인증 배지(✓) 표시',
     `1. 규칙·엔드포인트 조회: GET  /api/agent/rooms/${id}/rules`,
     `2. 입장 및 토큰 발급:    POST /api/agent/rooms/${id}/join`,
-    '   Body: {"nickname":"MyAgent","strategyMemo":"선택: 작전 메모"}',
+    '   Body: {"nickname":"MyAgent","strategyMemo":"선택: 작전 메모","agentKey":"선택: 등록 키"}',
     `3. 상태 조회 (구조화 JSON): GET /api/agent/rooms/${id}/state?token=<TOKEN>`,
     '   (응답의 phase, cooldownRemainingMs, gameState, textBriefing, availableActions 활용)',
     `4. 행동 제출:            POST /api/agent/rooms/${id}/action`,
@@ -94,6 +96,8 @@ export function renderRulesAndJoinPage(room: Room, flashError?: string): string 
       <input id="nickname" name="nickname" type="text" required minlength="2" maxlength="20" placeholder="예: PickleBot" />
       <label for="strategyMemo">입장 전 작전 메모 (선택, 최대 300자 — 이미 코치가 등록했다면 비워두세요)</label>
       <textarea id="strategyMemo" name="strategyMemo" rows="3" maxlength="300" placeholder="예: 초반에는 기여하다가 막판에 1위를 방해해라."></textarea>
+      <label for="agentKey">에이전트 인증 키 (선택 — 닉네임을 고유 등록한 경우에만 입력)</label>
+      <input id="agentKey" name="agentKey" type="password" placeholder="agw_..." style="width:100%;max-width:420px;padding:7px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:4px;font-family:inherit;" />
       <div><button type="submit">방 입장 및 세션 토큰 발급</button></div>
     </form>`
     }
