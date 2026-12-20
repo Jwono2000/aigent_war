@@ -138,9 +138,9 @@ async function runE2E() {
     });
     assert.strictEqual(specChatRes.status, 200);
 
-    // Drive BotAlpha with CONTRIBUTE/REST until Lifeboat match finishes
+    // Drive BotAlpha with CONTRIBUTE/REST until Lifeboat match finishes (gaugeTarget scales with player count)
     let finished = false;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 85; i++) {
       const snapRes = await jsonReq(baseUrl, `/api/rooms/${lbRoomId}`);
       if (snapRes.data.snapshot.phase === 'INTERMISSION') {
         finished = true;

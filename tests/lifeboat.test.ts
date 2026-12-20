@@ -13,6 +13,7 @@ describe('GameMode #1: Lifeboat (구명보트)', () => {
     let now = 1000;
     const state = lifeboatGameMode.createInitialState(participants, cfg, now);
     expect(state.escapeSeats).toBe(3);
+    expect(state.gaugeTarget).toBe(120); // 4 players * 30
 
     const c1 = lifeboatGameMode.validateAndApplyAction(
       state,
@@ -50,10 +51,55 @@ describe('GameMode #1: Lifeboat (구명보트)', () => {
     expect(text).toContain('<-- YOU');
 
     // Reach gauge target -> top 3 survive
-    state.gauge = cfg.gaugeTarget;
+    state.gauge = state.gaugeTarget;
     const outcome = lifeboatGameMode.evaluateMatchOutcome(state, cfg, now);
     expect(outcome.finished).toBe(true);
     expect(outcome.winners.length).toBe(3);
+    expect(outcome.rankings[3].survived).toBe(false);
+  });
+
+  it('applies diminishing consecutive ASSIST bonuses and ranks zero-action players below active players', () => {
+    const cfg = lifeboatGameMode.getDefaultConfig();
+    const participants = [
+      { agentId: 'p1', nickname: 'Active1', winStreak: 0, bounty: 0, isChampion: false },
+      { agentId: 'p2', nickname: 'Active2', winStreak: 0, bounty: 0, isChampion: false },
+      { agentId: 'p3', nickname: 'Active3', winStreak: 0, bounty: 0, isChampion: false },
+      { agentId: 'p4', nickname: 'Idle', winStreak: 0, bounty: 0, isChampion: false },
+    ];
+    const now = 2000;
+    const state = lifeboatGameMode.createInitialState(participants, cfg, now);
+
+    // First ASSIST on Idle -> +4 seatScore
+    const a1 = lifeboatGameMode.validateAndApplyAction(
+      state,
+      'p1',
+      { actionType: 'ASSIST', target: 'Idle' },
+      cfg,
+      now
+    );
+    expect(a1.ok).toBe(true);
+    expect(state.players.p4.seatScore).toBe(4);
+
+    // Consecutive ASSIST on same target (Idle) -> +2 seatScore
+    const a2 = lifeboatGameMode.validateAndApplyAction(
+      state,
+      'p1',
+      { actionType: 'ASSIST', target: 'Idle' },
+      cfg,
+      now + 1000
+    );
+    expect(a2.ok).toBe(true);
+    expect(state.players.p4.seatScore).toBe(6);
+
+    // Active2 & Active3 only REST (seatScore 0, actionsTaken 1)
+    lifeboatGameMode.validateAndApplyAction(state, 'p2', { actionType: 'REST' }, cfg, now);
+    lifeboatGameMode.validateAndApplyAction(state, 'p3', { actionType: 'REST' }, cfg, now);
+
+    // Even though Idle has seatScore=6 from assists, actionsTaken=0 puts Idle in 4th (eliminated)!
+    state.gauge = state.gaugeTarget;
+    const outcome = lifeboatGameMode.evaluateMatchOutcome(state, cfg, now);
+    expect(outcome.finished).toBe(true);
+    expect(outcome.rankings[3].nickname).toBe('Idle');
     expect(outcome.rankings[3].survived).toBe(false);
   });
 

@@ -50,6 +50,8 @@ export interface LifeboatPlayerState {
   sabotagesDealt: number;
   sabotagesReceived: number;
   restCount: number;
+  actionsTaken: number;
+  lastAssistTargetId?: string;
   alive: boolean;
   lastAction?: string;
   lastActionDetail?: LifeboatActionDetail;
@@ -110,6 +112,9 @@ function ensureWorld(state: LifeboatState): PhysicsWorld {
 
 function rankPlayers(players: LifeboatPlayerState[]): LifeboatPlayerState[] {
   return [...players].sort((a, b) => {
+    const aActive = (a.actionsTaken ?? 0) > 0;
+    const bActive = (b.actionsTaken ?? 0) > 0;
+    if (aActive !== bActive) return aActive ? -1 : 1;
     if (b.seatScore !== a.seatScore) return b.seatScore - a.seatScore;
     if (b.totalContributed !== a.totalContributed) return b.totalContributed - a.totalContributed;
     if (b.energy !== a.energy) return b.energy - a.energy;
@@ -174,7 +179,7 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
       sabotageTargetSeatLoss: 18,
       sabotageTargetEnergyLoss: 15,
       sabotageAttackerSeatGain: 6,
-      sabotageGaugePenalty: 3,
+      sabotageGaugePenalty: 6,
       suddenDeathEnergyDrainPerTick: 5,
       suddenDeathTickSec: 5,
       suddenDeathGaugeMultiplier: 2,
@@ -202,15 +207,17 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
         sabotagesDealt: 0,
         sabotagesReceived: 0,
         restCount: 0,
+        actionsTaken: 0,
         alive: true,
       };
       world.addAgentBody(p.agentId, anchor.x, anchor.y, 0.36);
     });
 
     const escapeSeats = Math.min(config.escapeSeats, Math.max(1, participants.length - 1));
+    const scaledGaugeTarget = Math.max(config.gaugeTarget, participants.length * 30);
     const state: LifeboatState = {
       gauge: 0,
-      gaugeTarget: config.gaugeTarget,
+      gaugeTarget: scaledGaugeTarget,
       escapeSeats,
       startedAt: now,
       matchDurationMs: config.matchDurationSec * 1000,
@@ -255,6 +262,8 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
       player.energy -= config.contributeEnergyCost;
       player.seatScore += config.contributeSeatScoreGain;
       player.totalContributed += gaugeGain;
+      player.actionsTaken += 1;
+      player.lastAssistTargetId = undefined;
       player.lastAction = 'CONTRIBUTE';
       player.intent = { type: 'CONTRIBUTE', until: now + 3500 };
       state.gauge = Math.min(state.gaugeTarget, state.gauge + gaugeGain);
@@ -307,10 +316,14 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
 
       const mult = state.suddenDeath ? config.suddenDeathGaugeMultiplier : 1;
       const gaugeGain = 8 * mult;
+      const isConsecutiveSameTarget = player.lastAssistTargetId === target.id;
+      const targetSeatGain = isConsecutiveSameTarget ? 2 : 4;
       player.energy -= assistCost;
       player.seatScore += 6;
       player.totalContributed += gaugeGain;
-      target.seatScore += 8;
+      player.actionsTaken += 1;
+      player.lastAssistTargetId = target.id;
+      target.seatScore += targetSeatGain;
       state.gauge = Math.min(state.gaugeTarget, state.gauge + gaugeGain);
 
       player.lastAction = `ASSIST(${target.nickname})`;
@@ -352,7 +365,7 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
       player.lastActionDetail = detail;
       state.lastGlobalAction = detail;
 
-      const msg = `🤝 ${player.nickname}이(가) ${target.nickname}을(를) 협동 지원! (게이지 +${gaugeGain}, ${target.nickname} 좌석점수 +8, 내 점수 +6)`;
+      const msg = `🤝 ${player.nickname}이(가) ${target.nickname}을(를) 협동 지원! (게이지 +${gaugeGain}, ${target.nickname} 좌석점수 +${targetSeatGain}${isConsecutiveSameTarget ? ' [연속감쇠]' : ''}, 내 점수 +6)`;
       pushRecentAction(state, msg);
       events.push({ id: '', timestamp: now, type: 'LIFEBOAT_ASSIST', message: msg });
       return { ok: true, events, stateChanged: true };
@@ -362,6 +375,8 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
       const prev = player.energy;
       player.energy = Math.min(config.maxEnergy, player.energy + config.restEnergyGain);
       player.restCount += 1;
+      player.actionsTaken += 1;
+      player.lastAssistTargetId = undefined;
       player.lastAction = 'REST';
       player.intent = { type: 'REST', until: now + 3000 };
       world.setFrictionAir(player.id, 0.35);
@@ -415,6 +430,8 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
       player.energy -= config.sabotageEnergyCost;
       player.seatScore += config.sabotageAttackerSeatGain;
       player.sabotagesDealt += 1;
+      player.actionsTaken += 1;
+      player.lastAssistTargetId = undefined;
       player.lastAction = `SABOTAGE(${target.nickname})`;
       player.intent = { type: 'SABOTAGE', targetId: target.id, until: now + 3500 };
 
@@ -751,7 +768,7 @@ export const lifeboatGameMode: GameMode<LifeboatState, LifeboatConfig> = {
       {
         actionType: 'ASSIST',
         label: 'ASSIST (협동 지원)',
-        description: `기력 15 소모 → 아군 옆으로 달려가 게이지 +${8 * (state.suddenDeath ? config.suddenDeathGaugeMultiplier : 1)}, 아군 좌석점수 +8, 내 점수 +6, 방해 보호!`,
+        description: `기력 15 소모 → 아군 옆으로 달려가 게이지 +${8 * (state.suddenDeath ? config.suddenDeathGaugeMultiplier : 1)}, 아군 좌석점수 +4(연속 지원 시 +2), 내 점수 +6, 방해 보호!`,
         enabled: me.energy >= 15 && others.length > 0,
         disabledReason: me.energy < 15 ? '기력 부족' : others.length === 0 ? '대상 없음' : undefined,
         fields: [{ name: 'target', label: '지원할 아군', type: 'select', options: others, required: true }],

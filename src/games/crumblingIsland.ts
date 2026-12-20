@@ -902,7 +902,7 @@ export const crumblingIslandGameMode: GameMode<CrumblingIslandState, CrumblingIs
             p.falling = true;
             p.eliminatedAt = now;
             const pusher =
-              p.lastPusherId && now - (p.lastPushedAt ?? 0) <= 5000
+              p.lastPusherId && now - (p.lastPushedAt ?? 0) <= 3000
                 ? state.players[p.lastPusherId]
                 : undefined;
             if (pusher && pusher.id !== p.id) {

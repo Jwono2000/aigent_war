@@ -87,7 +87,7 @@ describe('Server-Authoritative Physics & Cooperative Synergy (ASSIST)', () => {
       now
     );
     expect(assistRes.ok).toBe(true);
-    expect(state.players.p1.seatScore).toBe(48);
+    expect(state.players.p1.seatScore).toBe(44);
 
     // Gamma sabotages Alpha -> reduced loss because Beta is assisting Alpha!
     const sabRes = lifeboatGameMode.validateAndApplyAction(
@@ -98,7 +98,7 @@ describe('Server-Authoritative Physics & Cooperative Synergy (ASSIST)', () => {
       now
     );
     expect(sabRes.ok).toBe(true);
-    expect(state.players.p1.seatScore).toBe(48 - Math.round(cfg.sabotageTargetSeatLoss * 0.6));
+    expect(state.players.p1.seatScore).toBe(44 - Math.round(cfg.sabotageTargetSeatLoss * 0.6));
 
     // Physics step emits body positions & active impacts
     const phys = lifeboatGameMode.onPhysicsStep!(state, cfg, 50, now + 50);
