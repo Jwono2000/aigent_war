@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { SpectatorSnapshot, TacticMode } from '../types';
+import { TierIcon } from './TierIcon';
 
 const TACTIC_BUTTONS: { mode: TacticMode; label: string; needsTarget?: boolean }[] = [
   { mode: 'AUTO', label: '자율' },
@@ -167,12 +168,13 @@ export const CoachPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
                   key={a.id}
                   type="button"
                   className={active ? 'btn-primary' : 'btn-ghost'}
-                  style={{ padding: '4px 9px', fontSize: 11.5 }}
+                  style={{ padding: '4px 9px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center' }}
                   onClick={() => {
                     setNickname(a.nickname);
                     setFeedback(null);
                   }}
                 >
+                  <TierIcon agent={a} size={10} />
                   {a.isChampion ? '👑 ' : ''}
                   {a.nickname}
                 </button>

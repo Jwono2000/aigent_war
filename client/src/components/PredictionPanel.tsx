@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { SpectatorSnapshot } from '../types';
+import { TierIcon } from './TierIcon';
 
 export const PredictionPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot }) => {
   const voterId = useMemo(() => {
@@ -57,10 +58,11 @@ export const PredictionPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ sna
             <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
                 className={isMine ? 'btn-success' : 'btn-ghost'}
-                style={{ padding: '4px 10px', minWidth: 96, textAlign: 'left' }}
+                style={{ padding: '4px 10px', minWidth: 112, textAlign: 'left', display: 'inline-flex', alignItems: 'center' }}
                 disabled={snapshot.phase === 'INTERMISSION'}
                 onClick={() => voteFor(a.nickname)}
               >
+                <TierIcon agent={a} size={10} />
                 {a.nickname}
               </button>
               <div className="progress-track" style={{ height: 10, flex: 1 }}>

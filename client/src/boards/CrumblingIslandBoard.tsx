@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { TierIcon, resolveTier } from '../components/TierIcon';
 import { BoardProps } from './registry';
 import {
   AVATAR_COLORS,
@@ -325,7 +326,8 @@ export const CrumblingIslandBoard: React.FC<BoardProps> = ({ snapshot, physicsFr
             lbl.style.left = `${proj.x}px`;
             lbl.style.top = `${proj.y}px`;
             const nameEl = lbl.querySelector('.three-name') as HTMLDivElement;
-            nameEl.textContent = `${info?.a.isChampion ? '👑 ' : ''}${b.nickname}`;
+            const { tier } = resolveTier(info?.a);
+            nameEl.textContent = `${tier.icon} ${info?.a.isChampion ? '👑 ' : ''}${b.nickname}`;
 
             const speechEl = lbl.querySelector('.three-speech') as HTMLDivElement;
             const speech = speechByAgent.get(b.id);
@@ -516,8 +518,9 @@ export const CrumblingIslandBoard: React.FC<BoardProps> = ({ snapshot, physicsFr
               className={`player-tile ${!p.alive ? 'eliminated' : ''} ${meta?.isChampion ? 'champion' : ''}`}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 13 }}>
-                  <span style={{ color: AVATAR_HEX[idx % AVATAR_HEX.length] }}>●</span>{' '}
+                <strong style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <span style={{ color: AVATAR_HEX[idx % AVATAR_HEX.length], marginRight: 2 }}>●</span>
+                  <TierIcon agent={meta} size={10} />
                   {meta?.isChampion ? '👑 ' : ''}
                   {p.nickname}
                 </strong>

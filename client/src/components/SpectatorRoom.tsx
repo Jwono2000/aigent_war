@@ -4,6 +4,7 @@ import { PhysicsFrame, SpectatorSnapshot } from '../types';
 import { CoachPanel } from './CoachPanel';
 import { CommsPanel } from './CommsPanel';
 import { PredictionPanel } from './PredictionPanel';
+import { TierIcon } from './TierIcon';
 
 export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = ({
   roomId,
@@ -345,7 +346,10 @@ export const SpectatorRoom: React.FC<{ roomId: string; onBack: () => void }> = (
       {champion && (
         <div className="champ-banner">
           <div>
-            <strong>👑 디펜딩 챔피언: {champion.nickname}</strong>
+            <strong>
+              👑 디펜딩 챔피언: <TierIcon agent={champion} size={11} />
+              {champion.nickname}
+            </strong>
             <span style={{ marginLeft: 12, fontSize: 13, color: '#fde68a' }}>
               🔥 {champion.winStreak}연승 중 · 💰 현상금 {champion.bounty}
             </span>

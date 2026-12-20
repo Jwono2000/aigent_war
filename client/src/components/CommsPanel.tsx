@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { SpectatorSnapshot } from '../types';
+import { TierIcon } from './TierIcon';
 
 type TabKind = 'ALL' | 'PUBLIC' | 'WHISPER' | 'EVENTS' | 'SPECTATOR';
 
@@ -59,6 +60,11 @@ export const CommsPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
       return <div style={{ color: 'var(--muted)', fontSize: 12 }}>아직 메시지가 없습니다.</div>;
     }
 
+    const findAgent = (id?: string, nickname?: string) =>
+      snapshot.agents.find(
+        (a) => (id && a.id === id) || (nickname && a.nickname === nickname)
+      );
+
     return [...filtered].reverse().map((m) => (
       <div key={m.id} className={`msg-item ${m.kind}`}>
         <span style={{ color: 'var(--muted)', marginRight: 6 }}>
@@ -70,7 +76,10 @@ export const CommsPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
               🔒 1:1 귓속말
             </span>
             <strong>
-              {m.senderNickname} ➔ {m.recipientNickname}:
+              <TierIcon agent={findAgent(m.senderId, m.senderNickname)} size={9} />
+              {m.senderNickname} ➔{' '}
+              <TierIcon agent={findAgent(m.recipientId, m.recipientNickname)} size={9} />
+              {m.recipientNickname}:
             </strong>{' '}
             {m.text}
           </>
@@ -83,7 +92,11 @@ export const CommsPanel: React.FC<{ snapshot: SpectatorSnapshot }> = ({ snapshot
           </>
         ) : (
           <>
-            <strong>{m.senderNickname}:</strong> {m.text}
+            <strong>
+              <TierIcon agent={findAgent(m.senderId, m.senderNickname)} size={9} />
+              {m.senderNickname}:
+            </strong>{' '}
+            {m.text}
           </>
         )}
       </div>

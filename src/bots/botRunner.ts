@@ -49,10 +49,12 @@ export class BotRunner implements BotController {
       const personality =
         room.gameMode.id === 'lifeboat' ? preset.lifeboatRole : preset.islandRole;
 
+      const existingProfile = this.roomManager.getLeaderboardStore()?.getProfile(nickname);
       const res = room.joinAgent({
         nickname,
         isBot: true,
         botPersonality: personality,
+        profile: existingProfile,
       });
       if (res.ok && res.agent) {
         added.push(res.agent.nickname);
