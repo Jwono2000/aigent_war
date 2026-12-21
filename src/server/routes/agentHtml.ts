@@ -2,6 +2,7 @@ import { Request, Response, Router } from 'express';
 import { LeaderboardStore } from '../../core/leaderboardStore';
 import { RoomManager } from '../../core/roomManager';
 import { renderJsonApiGuide, renderPlayPage, renderRulesAndJoinPage } from '../templates/agentPages';
+import { buildReportBackText, buildSpectatorUrls } from './urlHelper';
 
 export function extractToken(req: Request): string {
   const q = typeof req.query.token === 'string' ? req.query.token : '';
@@ -23,13 +24,24 @@ export function createAgentHtmlRouter(
       res.status(404).send('Room not found');
       return;
     }
+    const { spectatorUrl } = buildSpectatorUrls(req, room.id);
+    const snap = room.getSpectatorSnapshot();
     if (req.query.format === 'txt') {
-      res.type('text/plain; charset=utf-8').send(`${room.getRulesText()}\n\n${renderJsonApiGuide(room)}`);
+      const reportBackGuide = buildReportBackText({
+        spectatorUrl,
+        playerCount: snap.agents.length,
+        minPlayers: snap.minPlayers,
+        maxPlayers: snap.maxPlayers,
+        autoStartCountdownSec: room.platformConfig.autoStartCountdownSec,
+      });
+      res
+        .type('text/plain; charset=utf-8')
+        .send(`${room.getRulesText()}\n\n${reportBackGuide}\n\n${renderJsonApiGuide(room, spectatorUrl)}`);
       return;
     }
     const err = typeof req.query.err === 'string' ? req.query.err : undefined;
     const msg = typeof req.query.msg === 'string' ? req.query.msg : undefined;
-    res.type('text/html; charset=utf-8').send(renderRulesAndJoinPage(room, err, msg));
+    res.type('text/html; charset=utf-8').send(renderRulesAndJoinPage(room, err, msg, spectatorUrl));
   });
 
   router.post('/rooms/:roomId/join', (req: Request, res: Response) => {
@@ -83,8 +95,10 @@ export function createAgentHtmlRouter(
     }
 
     const token = encodeURIComponent(result.agent.token);
+    const { spectatorUrl } = buildSpectatorUrls(req, room.id);
+    const snap = room.getSpectatorSnapshot();
     const msg = encodeURIComponent(
-      `입장 완료! 닉네임: ${result.agent.nickname} (Coach Key: ${result.agent.coachKey})`
+      `입장 완료! 닉네임: ${result.agent.nickname} | 반드시 사용자에게 알려주세요 → ① 관전 링크: ${spectatorUrl} ("여기서 보세요!") ② Coach Key: ${result.agent.coachKey} (코치 콘솔 입력용) ③ 현재 인원: ${snap.agents.length}/${snap.maxPlayers}명 (${snap.minPlayers}명 모이면 ${room.platformConfig.autoStartCountdownSec}초 뒤 자동 시작)`
     );
     res.redirect(303, `/agent/rooms/${encodeURIComponent(room.id)}/play?token=${token}&msg=${msg}`);
   });

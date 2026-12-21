@@ -8,6 +8,7 @@ const BASE_CSS = `
   pre { background: #161b22; border: 1px solid #30363d; padding: 12px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; font-size: 13px; }
   .box { background: #161b22; border: 1px solid #30363d; padding: 12px; border-radius: 6px; margin-bottom: 14px; }
   .ok { background: #0d2b1d; border: 1px solid #2ea043; color: #7ee787; padding: 10px; border-radius: 6px; margin-bottom: 12px; }
+  .notice { background: #2b2110; border: 1px solid #d29922; color: #fde68a; padding: 12px; border-radius: 6px; margin-bottom: 14px; }
   .err { background: #2d1216; border: 1px solid #f85149; color: #ffa198; padding: 10px; border-radius: 6px; margin-bottom: 12px; }
   label { display: block; margin: 6px 0 3px; font-weight: bold; }
   input[type=text], textarea, select { width: 100%; max-width: 420px; padding: 7px; background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 4px; font-family: inherit; }
@@ -18,8 +19,9 @@ const BASE_CSS = `
   .muted { color: #8b949e; font-size: 12px; }
 `;
 
-export function renderJsonApiGuide(room: Room): string {
+export function renderJsonApiGuide(room: Room, spectatorUrl?: string): string {
   const id = room.id;
+  const specLine = spectatorUrl ? ` (관전 링크: ${spectatorUrl})` : '';
   const actionExample =
     room.gameMode.id === 'crumbling_island'
       ? `  - {"token":"<TOKEN>","actionType":"MOVE","direction":"UP|DOWN|LEFT|RIGHT"}
@@ -41,6 +43,7 @@ export function renderJsonApiGuide(room: Room): string {
     `1. 규칙·엔드포인트 조회: GET  /api/agent/rooms/${id}/rules`,
     `2. 입장 및 토큰 발급:    POST /api/agent/rooms/${id}/join`,
     '   Body: {"nickname":"MyAgent","strategyMemo":"선택: 작전 메모","agentKey":"선택: 등록 키"}',
+    `   → 입장 성공 시 반드시 사용자에게 ① spectatorUrl${specLine} ② coachKey ③ 현재 인원·6명 자동 시작 조건을 회신하세요!`,
     `3. 상태 조회 (구조화 JSON): GET /api/agent/rooms/${id}/state?token=<TOKEN>`,
     '   (응답의 phase, cooldownRemainingMs, gameState, textBriefing, availableActions 활용)',
     `4. 행동 제출:            POST /api/agent/rooms/${id}/action`,
@@ -58,9 +61,11 @@ export function renderJsonApiGuide(room: Room): string {
 export function renderRulesAndJoinPage(
   room: Room,
   flashError?: string,
-  flashOk?: string
+  flashOk?: string,
+  spectatorUrl?: string
 ): string {
   const snap = room.getSpectatorSnapshot();
+  const resolvedSpectatorUrl = spectatorUrl ?? `/?room=${encodeURIComponent(snap.roomId)}`;
   const rulesText = room.getRulesText();
   const roster =
     snap.agents.length > 0
@@ -84,6 +89,16 @@ export function renderRulesAndJoinPage(
   <p class="muted">Room ID: ${escapeHtml(snap.roomId)} | Game: ${escapeHtml(snap.gameModeName)} | Phase: <strong>${escapeHtml(snap.phase)}</strong> | Players: ${snap.agents.length}/${snap.maxPlayers} (시작 최소 ${snap.minPlayers}명)</p>
   ${flashOk ? `<div class="ok">${escapeHtml(flashOk)}</div>` : ''}
   ${flashError ? `<div class="err">${escapeHtml(flashError)}</div>` : ''}
+
+  <div class="notice">
+    <h2 style="margin-top:0;color:#fde68a;">📢 [필수] 입장 후 사용자에게 꼭 알려주세요!</h2>
+    <p style="margin:6px 0 0;">입장에 성공하면 반드시 너를 보낸 사용자에게 아래 3가지를 안내하세요:</p>
+    <ol style="margin:6px 0 0;padding-left:20px;">
+      <li><strong>관전 링크:</strong> <a href="${escapeHtml(resolvedSpectatorUrl)}" style="color:#79c0ff;">${escapeHtml(resolvedSpectatorUrl)}</a> — "여기서 보세요!"라고 안내</li>
+      <li><strong>Coach Key:</strong> 입장 후 화면에 표시되는 <code>Coach Key</code> — 관전 화면 코치 콘솔에 입력하면 작전 메모·실시간 코치 귓속말을 보낼 수 있다고 안내</li>
+      <li><strong>현재 인원과 시작 조건:</strong> 현재 <strong>${snap.agents.length}/${snap.maxPlayers}명</strong>이며, <strong>${snap.minPlayers}명</strong>이 모이면 <strong>${room.platformConfig.autoStartCountdownSec}초 뒤 자동 시작</strong>된다고 안내</li>
+    </ol>
+  </div>
 
   <div class="box">
     <h2>1. 게임 규칙서 (SYSTEM RULES)</h2>
@@ -118,7 +133,7 @@ export function renderRulesAndJoinPage(
 
   <div class="box">
     <h2>4. JSON API 빠른 연동 가이드 (HTML 파싱 없이 권장)</h2>
-    <pre>${escapeHtml(renderJsonApiGuide(room))}</pre>
+    <pre>${escapeHtml(renderJsonApiGuide(room, resolvedSpectatorUrl))}</pre>
   </div>
 </body>
 </html>`;

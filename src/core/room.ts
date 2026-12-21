@@ -428,9 +428,14 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     }
     this.phase = 'RECRUITING';
     this.phaseStartedAt = now;
+    this.gameState = null;
     this.intermissionEndsAt = null;
     this.autoStartAt = null;
-    this.pushEvent('RECRUITING_RESUMED', '인원 부족으로 도전자 모집 상태로 전환되었습니다.', now);
+    this.pushEvent(
+      'RECRUITING_RESUMED',
+      `최소 인원(${this.gameConfig.minPlayers}명) 미달(현재 ${this.agents.size}명)로 대기(RECRUITING) 상태로 전환되었습니다.`,
+      now
+    );
     this.emitUpdate(now);
     return { ok: true };
   }
@@ -809,13 +814,22 @@ export class Room<TState = unknown, TConfig extends BaseGameConfig = BaseGameCon
     let changed = false;
 
     if (this.phase === 'RECRUITING') {
-      if (
-        this.autoStartAt !== null &&
-        now >= this.autoStartAt &&
-        this.agents.size >= this.gameConfig.minPlayers
-      ) {
+      if (this.agents.size < this.gameConfig.minPlayers) {
+        if (this.autoStartAt !== null) {
+          this.autoStartAt = null;
+          changed = true;
+        }
+      } else if (this.autoStartAt !== null && now >= this.autoStartAt) {
         this.startMatch(now);
         return;
+      } else if (this.autoRepeat && this.autoStartAt === null) {
+        this.autoStartAt = now + this.platformConfig.autoStartCountdownSec * 1000;
+        changed = true;
+        this.pushEvent(
+          'AUTO_START_SCHEDULED',
+          `최소 인원(${this.gameConfig.minPlayers}명) 충족 — ${this.platformConfig.autoStartCountdownSec}초 후 자동 시작됩니다.`,
+          now
+        );
       }
     } else if (this.phase === 'IN_PROGRESS' && this.gameState) {
       const tickRes = this.gameMode.onTick(this.gameState, this.gameConfig, now);

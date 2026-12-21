@@ -202,6 +202,8 @@ async function runE2E() {
       nickname: 'IslandTester',
     });
     assert.strictEqual(ciJoin.status, 201);
+    assert(ciJoin.data.spectatorUrl && ciJoin.data.spectatorUrl.includes(`?room=${ciRoomId}`));
+    assert(ciJoin.data.reportBack && ciJoin.data.reportBack.includes(ciJoin.data.coachKey));
     const ciToken = ciJoin.data.token as string;
 
     await jsonReq(baseUrl, `/api/rooms/${ciRoomId}/start`, 'POST');
@@ -335,6 +337,21 @@ async function runE2E() {
     });
     assert.strictEqual(defaultSixRes.status, 201);
     assert.strictEqual(defaultSixRes.data.room.minPlayers, 6, 'Default minPlayers should be 6');
+    const rulesCheck = await jsonReq(
+      baseUrl,
+      `/api/agent/rooms/${defaultSixRes.data.room.roomId}/rules`
+    );
+    assert.strictEqual(rulesCheck.status, 200);
+    assert(
+      rulesCheck.data.spectatorUrl &&
+        rulesCheck.data.spectatorUrl.includes(`?room=${defaultSixRes.data.room.roomId}`),
+      'rules should return dynamic spectatorUrl'
+    );
+    assert(
+      rulesCheck.data.rulesText.includes('Coach Key') &&
+        rulesCheck.data.rulesText.includes('자동 시작'),
+      'rulesText should include post-join report-back instructions'
+    );
 
     let currentRooms = (await jsonReq(baseUrl, '/api/rooms')).data.rooms.length as number;
     while (currentRooms < 10) {

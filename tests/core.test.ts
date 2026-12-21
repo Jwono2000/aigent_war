@@ -5,6 +5,7 @@ import { RoomManager } from '../src/core/roomManager';
 import { formatTrustedAgentBriefing, sanitizeUntrustedText } from '../src/core/sanitizer';
 import { registerAllGames } from '../src/games';
 import { lifeboatGameMode } from '../src/games/lifeboat';
+import { createServerApp } from '../src/server/app';
 
 function createTestRoom(now = 1_000_000) {
   const platformConfig = defaultConfigStore.getPlatformConfig();
@@ -436,5 +437,127 @@ describe('Core Platform: Sanitizer, Cooldowns, State Machine, Coaching & Champio
     expect(removed.length).toBe(9);
     expect(rm.getRoom('perm-island')).toBeDefined();
     expect(rm.listRooms().length).toBe(1);
+  });
+
+  it('prevents auto-start and next-round start below 6 players, then auto-starts 15s after 6th joins', () => {
+    let t = 7_000_000;
+    const platformConfig = defaultConfigStore.getPlatformConfig();
+    platformConfig.autoStartCountdownSec = 15;
+    platformConfig.intermissionDurationSec = 30;
+    const gameConfig = lifeboatGameMode.getDefaultConfig();
+    gameConfig.minPlayers = 6;
+    gameConfig.actionCooldownSec = 6;
+
+    const room = new Room({
+      id: 'six-check',
+      title: '6명 검증 방',
+      gameMode: lifeboatGameMode,
+      platformConfig,
+      gameConfig,
+      overrides: { autoRepeat: true },
+      now: t,
+    });
+
+    // Join 5 players -> must NOT schedule auto-start or start on tick
+    const tokens: string[] = [];
+    for (let i = 1; i <= 5; i++) {
+      tokens.push(room.joinAgent({ nickname: `P${i}`, isBot: false, now: t }).agent!.token);
+    }
+    expect(room.getSpectatorSnapshot(t).autoStartAt).toBeNull();
+    t += 60_000;
+    room.tick(t);
+    expect(room.getPhase()).toBe('RECRUITING');
+
+    // Join 6th player -> schedules 15s countdown -> starts at +15s
+    const p6 = room.joinAgent({ nickname: 'P6', isBot: false, now: t }).agent!;
+    tokens.push(p6.token);
+    expect(room.getSpectatorSnapshot(t).autoStartAt).toBe(t + 15_000);
+    t += 14_000;
+    room.tick(t);
+    expect(room.getPhase()).toBe('RECRUITING');
+    t += 1_000;
+    room.tick(t);
+    expect(room.getPhase()).toBe('IN_PROGRESS');
+    expect(room.getSpectatorSnapshot(t).matchNumber).toBe(1);
+
+    // Finish match #1 (gaugeTarget = max(100, 6*30) = 180)
+    for (let step = 0; step < 25; step++) {
+      t += 6_000;
+      if (room.getPhase() !== 'IN_PROGRESS') break;
+      for (const tok of tokens) {
+        if (room.getPhase() !== 'IN_PROGRESS') break;
+        const r = room.submitAction(tok, { actionType: 'CONTRIBUTE' }, t);
+        if (!r.ok) {
+          room.submitAction(tok, { actionType: 'REST' }, t);
+        }
+      }
+    }
+    expect(room.getPhase()).toBe('INTERMISSION');
+
+    // 1 player leaves during INTERMISSION -> 5 left; past 30s must NOT start match #2
+    expect(room.leaveAgentByToken(p6.token, t).ok).toBe(true);
+    expect(room.getAgents().length).toBe(5);
+    t += 31_000;
+    room.tick(t);
+    expect(room.getPhase()).toBe('RECRUITING');
+    expect(room.getSpectatorSnapshot(t).autoStartAt).toBeNull();
+    expect(room.getSpectatorSnapshot(t).matchNumber).toBe(1);
+
+    // 6th player joins again -> 15s countdown -> match #2 starts
+    room.joinAgent({ nickname: 'P6Return', isBot: false, now: t });
+    expect(room.getSpectatorSnapshot(t).autoStartAt).toBe(t + 15_000);
+    t += 15_000;
+    room.tick(t);
+    expect(room.getPhase()).toBe('IN_PROGRESS');
+    expect(room.getSpectatorSnapshot(t).matchNumber).toBe(2);
+  });
+
+  it('includes spectatorUrl and post-join report-back instructions in JSON rules, JSON join, and HTML rules', async () => {
+    const ctx = createServerApp();
+    await new Promise<void>((resolve) => ctx.server.listen(0, resolve));
+    const addr = ctx.server.address();
+    if (!addr || typeof addr !== 'object') throw new Error('Expected port');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      ctx.roomManager.createRoom({
+        roomId: 'room-report-test',
+        gameModeId: 'crumbling_island',
+        title: 'Report Back Test',
+      });
+
+      const rulesRes = await fetch(`${baseUrl}/api/agent/rooms/room-report-test/rules`);
+      expect(rulesRes.status).toBe(200);
+      const rules = await rulesRes.json();
+      expect(rules.spectatorPath).toBe('/?room=room-report-test');
+      expect(rules.spectatorUrl).toBe(`${baseUrl}/?room=room-report-test`);
+      expect(rules.rulesText).toContain(rules.spectatorUrl);
+      expect(rules.rulesText).toContain('Coach Key');
+      expect(rules.rulesText).toContain('자동 시작');
+
+      const joinRes = await fetch(`${baseUrl}/api/agent/rooms/room-report-test/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname: 'ReporterBot' }),
+      });
+      expect(joinRes.status).toBe(201);
+      const joined = await joinRes.json();
+      expect(joined.spectatorPath).toBe('/?room=room-report-test');
+      expect(joined.spectatorUrl).toBe(`${baseUrl}/?room=room-report-test`);
+      expect(joined.reportBack).toContain(joined.spectatorUrl);
+      expect(joined.reportBack).toContain(joined.coachKey);
+      expect(joined.reportBack).toContain('1/8명');
+      expect(joined.reportBack).toContain('6명이 모이면');
+
+      const htmlRes = await fetch(`${baseUrl}/agent/rooms/room-report-test/rules`);
+      expect(htmlRes.status).toBe(200);
+      const html = await htmlRes.text();
+      expect(html).toContain(`${baseUrl}/?room=room-report-test`);
+      expect(html).toContain('Coach Key');
+      expect(html).toContain('자동 시작');
+    } finally {
+      ctx.wsHub.close();
+      await new Promise<void>((resolve) => ctx.server.close(() => resolve()));
+    }
   });
 });

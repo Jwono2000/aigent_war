@@ -2,6 +2,7 @@ import { Request, Response, Router } from 'express';
 import { LeaderboardStore } from '../../core/leaderboardStore';
 import { RoomManager } from '../../core/roomManager';
 import { extractToken } from './agentHtml';
+import { buildReportBackText, buildSpectatorUrls } from './urlHelper';
 
 function extractAgentKey(req: Request): string | undefined {
   const h = req.headers['x-agent-key'];
@@ -28,10 +29,14 @@ export function createAgentApiRouter(
     const filtered = gameModeId
       ? allRooms.filter((r) => r.gameModeId === gameModeId)
       : allRooms;
+    const roomsWithUrls = filtered.map((r) => ({
+      ...r,
+      ...buildSpectatorUrls(req, r.roomId),
+    }));
 
     res.json({
       ok: true,
-      rooms: filtered,
+      rooms: roomsWithUrls,
       totalRooms: allRooms.length,
       maxRooms,
       canCreateMore: allRooms.length < maxRooms,
@@ -52,6 +57,7 @@ export function createAgentApiRouter(
       return;
     }
     const snap = result.room.getSpectatorSnapshot();
+    const { spectatorPath, spectatorUrl } = buildSpectatorUrls(req, snap.roomId);
     res.status(result.created ? 201 : 200).json({
       ok: true,
       created: Boolean(result.created),
@@ -62,6 +68,8 @@ export function createAgentApiRouter(
       playerCount: snap.agents.length,
       minPlayers: snap.minPlayers,
       maxPlayers: snap.maxPlayers,
+      spectatorPath,
+      spectatorUrl,
       joinUrl: `/api/agent/rooms/${snap.roomId}/join`,
       rulesUrl: `/api/agent/rooms/${snap.roomId}/rules`,
       htmlRulesUrl: `/agent/rooms/${snap.roomId}/rules`,
@@ -75,6 +83,15 @@ export function createAgentApiRouter(
       return;
     }
     const snap = room.getSpectatorSnapshot();
+    const { spectatorPath, spectatorUrl } = buildSpectatorUrls(req, room.id);
+    const autoStartCountdownSec = room.platformConfig.autoStartCountdownSec;
+    const reportBackGuide = buildReportBackText({
+      spectatorUrl,
+      playerCount: snap.agents.length,
+      minPlayers: snap.minPlayers,
+      maxPlayers: snap.maxPlayers,
+      autoStartCountdownSec,
+    });
     res.json({
       ok: true,
       roomId: room.id,
@@ -83,9 +100,14 @@ export function createAgentApiRouter(
       gameModeName: room.gameMode.name,
       phase: snap.phase,
       players: snap.agents.map((a) => a.nickname),
+      playerCount: snap.agents.length,
       minPlayers: snap.minPlayers,
       maxPlayers: snap.maxPlayers,
-      rulesText: room.getRulesText(),
+      autoStartCountdownSec,
+      spectatorPath,
+      spectatorUrl,
+      reportBackGuide,
+      rulesText: `${room.getRulesText()}\n\n${reportBackGuide}`,
       endpoints: {
         listRooms: '/api/agent/rooms',
         findOrCreateRoom: '/api/agent/rooms/find-or-create',
@@ -166,6 +188,18 @@ export function createAgentApiRouter(
       return;
     }
 
+    const snap = room.getSpectatorSnapshot();
+    const { spectatorPath, spectatorUrl } = buildSpectatorUrls(req, room.id);
+    const autoStartCountdownSec = room.platformConfig.autoStartCountdownSec;
+    const reportBack = buildReportBackText({
+      spectatorUrl,
+      playerCount: snap.agents.length,
+      minPlayers: snap.minPlayers,
+      maxPlayers: snap.maxPlayers,
+      autoStartCountdownSec,
+      coachKey: result.agent.coachKey,
+    });
+
     res.status(201).json({
       ok: true,
       agentId: result.agent.id,
@@ -173,6 +207,13 @@ export function createAgentApiRouter(
       verified: Boolean(result.agent.verified),
       token: result.agent.token,
       coachKey: result.agent.coachKey,
+      playerCount: snap.agents.length,
+      minPlayers: snap.minPlayers,
+      maxPlayers: snap.maxPlayers,
+      autoStartCountdownSec,
+      spectatorPath,
+      spectatorUrl,
+      reportBack,
       playUrl: `/agent/rooms/${room.id}/play?token=${result.agent.token}`,
       stateUrl: `/api/agent/rooms/${room.id}/state?token=${result.agent.token}`,
     });
